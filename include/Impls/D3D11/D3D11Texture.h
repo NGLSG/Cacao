@@ -11,11 +11,12 @@ namespace Cacao
     class CACAO_API D3D11TextureView : public CacaoTextureView
     {
     public:
-        D3D11TextureView(Ref<D3D11Texture> texture) : m_texture(std::move(texture)) {}
+        D3D11TextureView(Ref<D3D11Texture> texture, bool keepTextureAlive = true);
         Ref<Texture> GetTexture() const override;
         const TextureViewDesc& GetDesc() const override { return m_desc; }
     private:
         Ref<D3D11Texture> m_texture;
+        Weak<D3D11Texture> m_textureWeak;
         TextureViewDesc m_desc;
     };
 

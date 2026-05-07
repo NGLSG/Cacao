@@ -9,6 +9,8 @@
 #include "Impls/WebGPU/WGPUQueue.h"
 #include "Impls/WebGPU/WGPUCommon.h"
 #include <iostream>
+#include <thread>
+#include <chrono>
 
 namespace Cacao
 {
@@ -16,6 +18,8 @@ namespace Cacao
         : m_parentAdapter(adapter)
     {
         auto wgpuAdapter = std::dynamic_pointer_cast<WGPUAdapter>(adapter);
+        if (!wgpuAdapter)
+            throw std::runtime_error("WGPUDevice created with non-WebGPU adapter");
 
         struct DeviceResult { ::WGPUDevice device = nullptr; bool done = false; };
         DeviceResult result;
@@ -34,9 +38,20 @@ namespace Cacao
                 res->done = true;
             }, &result);
 
+        // Dawn's request* callbacks are usually invoked synchronously on the
+        // calling thread; emscripten/WebGPU may dispatch asynchronously.
+        // Spin briefly to let any deferred callback fire.
+        const int kMaxSpins = 10000;
+        int spins = 0;
+        while (!result.done && spins++ < kMaxSpins)
+        {
+            std::this_thread::sleep_for(std::chrono::microseconds(100));
+        }
+
+        if (!result.done || !result.device)
+            throw std::runtime_error("Failed to create WebGPU device (timeout or failure)");
+
         m_device = result.device;
-        if (!m_device)
-            throw std::runtime_error("Failed to create WebGPU device");
 
         m_queue = wgpuDeviceGetQueue(m_device);
 

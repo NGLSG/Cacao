@@ -15,6 +15,20 @@ using Microsoft::WRL::ComPtr;
 #include <Barrier.h>
 #include <Buffer.h>
 #include <Adapter.h>
+#include <stdexcept>
+#include <cstdio>
+
+#define CACAO_D3D12_CHECK(expr) \
+    do { \
+        HRESULT _cacao_hr = (expr); \
+        if (FAILED(_cacao_hr)) { \
+            char _cacao_buf[160]; \
+            std::snprintf(_cacao_buf, sizeof(_cacao_buf), \
+                "D3D12 call failed (0x%08lX) at %s:%d: %s", \
+                static_cast<unsigned long>(_cacao_hr), __FILE__, __LINE__, #expr); \
+            throw std::runtime_error(_cacao_buf); \
+        } \
+    } while (0)
 
 namespace Cacao
 {

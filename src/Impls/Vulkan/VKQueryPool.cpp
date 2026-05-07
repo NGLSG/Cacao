@@ -40,12 +40,16 @@ namespace Cacao
 
     void VKQueryPool::Reset(uint32_t firstQuery, uint32_t count)
     {
+        if (firstQuery > m_count || count > m_count - firstQuery)
+            throw std::out_of_range("VKQueryPool::Reset: firstQuery+count out of range");
         m_device->GetHandle().resetQueryPool(m_pool, firstQuery, count);
     }
 
     bool VKQueryPool::GetResults(uint32_t firstQuery, uint32_t queryCount,
                                  std::vector<uint64_t>& outResults, bool wait)
     {
+        if (firstQuery > m_count || queryCount > m_count - firstQuery)
+            throw std::out_of_range("VKQueryPool::GetResults: firstQuery+queryCount out of range");
         outResults.resize(queryCount);
         vk::QueryResultFlags flags = vk::QueryResultFlagBits::e64;
         if (wait) flags |= vk::QueryResultFlagBits::eWait;

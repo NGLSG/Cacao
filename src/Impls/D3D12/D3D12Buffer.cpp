@@ -28,9 +28,9 @@ namespace Cacao
         else if (info.MemoryUsage == BufferMemoryUsage::GpuToCpu)
             initialState = D3D12_RESOURCE_STATE_COPY_DEST;
 
-        d3dDevice->GetAllocator()->CreateResource(
+        CACAO_D3D12_CHECK(d3dDevice->GetAllocator()->CreateResource(
             &allocDesc, &desc, initialState,
-            nullptr, &m_allocation, IID_PPV_ARGS(&m_resource));
+            nullptr, &m_allocation, IID_PPV_ARGS(&m_resource)));
     }
 
     D3D12Buffer::~D3D12Buffer()
@@ -54,7 +54,7 @@ namespace Cacao
         if (!m_mappedData)
         {
             D3D12_RANGE readRange = {0, 0};
-            m_resource->Map(0, &readRange, &m_mappedData);
+            CACAO_D3D12_CHECK(m_resource->Map(0, &readRange, &m_mappedData));
         }
         return m_mappedData;
     }

@@ -11,7 +11,8 @@ namespace Cacao
     class CACAO_API MTLTextureViewImpl : public CacaoTextureView
     {
     public:
-        MTLTextureViewImpl(id textureView, const Ref<Texture>& texture, const TextureViewDesc& desc);
+        MTLTextureViewImpl(id textureView, const Ref<Texture>& texture, const TextureViewDesc& desc,
+                           bool keepTextureAlive = true);
         ~MTLTextureViewImpl() override;
 
         Ref<Texture> GetTexture() const override;
@@ -21,6 +22,7 @@ namespace Cacao
     private:
         id m_view = nullptr; // id<MTLTexture> (texture view)
         Ref<Texture> m_texture;
+        Weak<Texture> m_textureWeak;
         TextureViewDesc m_desc;
     };
 

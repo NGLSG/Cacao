@@ -10,16 +10,24 @@ namespace Cacao
         D3D11_QUERY_DESC desc = {};
         desc.Query = D3D11_QUERY_EVENT;
         for (uint32_t i = 0; i < maxFramesInFlight; i++)
-            device->GetNativeDevice()->CreateQuery(&desc, &m_eventQueries[i]);
+            CACAO_D3D11_CHECK(device->GetNativeDevice()->CreateQuery(&desc, &m_eventQueries[i]));
     }
 
     void D3D11Synchronization::WaitForFrame(uint32_t frameIndex) const
     {
+        if (frameIndex >= m_maxFramesInFlight)
+            throw std::out_of_range("D3D11Synchronization::WaitForFrame: frameIndex out of range");
         auto* ctx = m_device->GetImmediateContext();
         BOOL done = FALSE;
-        while (ctx->GetData(m_eventQueries[frameIndex].Get(), &done, sizeof(BOOL), 0) == S_FALSE)
+        HRESULT hr = S_FALSE;
+        while ((hr = ctx->GetData(m_eventQueries[frameIndex].Get(), &done, sizeof(BOOL), 0)) == S_FALSE)
         {
             // Spin-wait
+        }
+        if (FAILED(hr))
+        {
+            fprintf(stderr, "D3D11Synchronization::WaitForFrame: GetData failed: 0x%08lX\n",
+                    static_cast<unsigned long>(hr));
         }
     }
 
@@ -41,6 +49,8 @@ namespace Cacao
 
     void D3D11Synchronization::SignalFrame(uint32_t frameIndex)
     {
+        if (frameIndex >= m_maxFramesInFlight)
+            throw std::out_of_range("D3D11Synchronization::SignalFrame: frameIndex out of range");
         m_device->GetImmediateContext()->End(m_eventQueries[frameIndex].Get());
     }
 }

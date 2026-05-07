@@ -83,4 +83,9 @@ namespace Cacao
     {
         return 0;
     }
+
+    ::WGPUInstance WGPUAdapter::GetParentInstance() const
+    {
+        return m_instance ? m_instance->GetNativeInstance() : nullptr;
+    }
 }

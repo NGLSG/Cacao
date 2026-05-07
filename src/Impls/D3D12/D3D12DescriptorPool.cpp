@@ -22,16 +22,21 @@ namespace Cacao
         heapDesc.NumDescriptors = totalCbvSrvUav;
         heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        d3dDevice->GetHandle()->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_cbvSrvUavHeap));
+        CACAO_D3D12_CHECK(d3dDevice->GetHandle()->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_cbvSrvUavHeap)));
+        m_cbvSrvUavCapacity = totalCbvSrvUav;
 
         heapDesc.NumDescriptors = totalSamplers;
         heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER;
         heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        d3dDevice->GetHandle()->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_samplerHeap));
+        CACAO_D3D12_CHECK(d3dDevice->GetHandle()->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_samplerHeap)));
+        m_samplerCapacity = totalSamplers;
     }
 
     D3D12_CPU_DESCRIPTOR_HANDLE D3D12DescriptorPool::AllocateCBVSRVUAV()
     {
+        std::lock_guard lock(m_mutex);
+        if (m_cbvSrvUavOffset >= m_cbvSrvUavCapacity)
+            throw std::runtime_error("D3D12DescriptorPool: CBV/SRV/UAV heap exhausted");
         auto handle = m_cbvSrvUavHeap->GetCPUDescriptorHandleForHeapStart();
         handle.ptr += m_cbvSrvUavOffset * m_cbvSrvUavDescriptorSize;
         m_cbvSrvUavOffset++;
@@ -40,6 +45,9 @@ namespace Cacao
 
     D3D12_CPU_DESCRIPTOR_HANDLE D3D12DescriptorPool::AllocateSampler()
     {
+        std::lock_guard lock(m_mutex);
+        if (m_samplerOffset >= m_samplerCapacity)
+            throw std::runtime_error("D3D12DescriptorPool: Sampler heap exhausted");
         auto handle = m_samplerHeap->GetCPUDescriptorHandleForHeapStart();
         handle.ptr += m_samplerOffset * m_samplerDescriptorSize;
         m_samplerOffset++;
@@ -84,6 +92,12 @@ namespace Cacao
         }
         if (cbvSrvUavCount == 0) cbvSrvUavCount = 1;
 
+        std::lock_guard lock(m_mutex);
+        if (m_cbvSrvUavOffset + cbvSrvUavCount > m_cbvSrvUavCapacity)
+            throw std::runtime_error("D3D12DescriptorPool: CBV/SRV/UAV heap exhausted (set alloc)");
+        if (samplerCount > 0 && m_samplerOffset + samplerCount > m_samplerCapacity)
+            throw std::runtime_error("D3D12DescriptorPool: Sampler heap exhausted (set alloc)");
+
         uint32_t cbvHeapOffset = m_cbvSrvUavOffset;
         auto cbvGpu = GetGPUHandleForCBVSRVUAV(cbvHeapOffset);
         auto cbvCpu = m_cbvSrvUavHeap->GetCPUDescriptorHandleForHeapStart();
@@ -111,6 +125,7 @@ namespace Cacao
 
     void D3D12DescriptorPool::Reset()
     {
+        std::lock_guard lock(m_mutex);
         m_cbvSrvUavOffset = 0;
         m_samplerOffset = 0;
     }

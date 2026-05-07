@@ -3,7 +3,20 @@
 
 namespace Cacao
 {
-    Ref<Texture> D3D11TextureView::GetTexture() const { return m_texture; }
+    D3D11TextureView::D3D11TextureView(Ref<D3D11Texture> texture, bool keepTextureAlive)
+    {
+        if (keepTextureAlive)
+            m_texture = std::move(texture);
+        else
+            m_textureWeak = texture;
+    }
+
+    Ref<Texture> D3D11TextureView::GetTexture() const
+    {
+        if (m_texture)
+            return m_texture;
+        return m_textureWeak.lock();
+    }
 
     D3D11Texture::D3D11Texture(Ref<D3D11Device> device, const TextureCreateInfo& createInfo)
         : m_device(std::move(device)), m_width(createInfo.Width), m_height(createInfo.Height),
@@ -51,7 +64,7 @@ namespace Cacao
             pInit = &initData;
         }
 
-        m_device->GetNativeDevice()->CreateTexture2D(&desc, pInit, &m_texture);
+        CACAO_D3D11_CHECK(m_device->GetNativeDevice()->CreateTexture2D(&desc, pInit, &m_texture));
         if (m_texture) CreateViews();
     }
 
@@ -78,26 +91,35 @@ namespace Cacao
         auto* dev = m_device->GetNativeDevice();
 
         if (m_usage & TextureUsageFlags::Sampled)
-            dev->CreateShaderResourceView(m_texture.Get(), nullptr, &m_srv);
+            CACAO_D3D11_CHECK(dev->CreateShaderResourceView(m_texture.Get(), nullptr, &m_srv));
         if (m_usage & TextureUsageFlags::ColorAttachment)
-            dev->CreateRenderTargetView(m_texture.Get(), nullptr, &m_rtv);
+            CACAO_D3D11_CHECK(dev->CreateRenderTargetView(m_texture.Get(), nullptr, &m_rtv));
         if (m_usage & TextureUsageFlags::DepthStencilAttachment)
-            dev->CreateDepthStencilView(m_texture.Get(), nullptr, &m_dsv);
+            CACAO_D3D11_CHECK(dev->CreateDepthStencilView(m_texture.Get(), nullptr, &m_dsv));
         if (m_usage & TextureUsageFlags::Storage)
-            dev->CreateUnorderedAccessView(m_texture.Get(), nullptr, &m_uav);
+            CACAO_D3D11_CHECK(dev->CreateUnorderedAccessView(m_texture.Get(), nullptr, &m_uav));
     }
 
     Ref<CacaoTextureView> D3D11Texture::CreateView(const TextureViewDesc& desc)
     {
-        return m_defaultView;
+        return CreateRef<D3D11TextureView>(
+            std::static_pointer_cast<D3D11Texture>(shared_from_this()));
     }
 
-    Ref<CacaoTextureView> D3D11Texture::GetDefaultView() { return m_defaultView; }
+    Ref<CacaoTextureView> D3D11Texture::GetDefaultView()
+    {
+        if (m_defaultView)
+        {
+            return m_defaultView;
+        }
+        auto created = CreateRef<D3D11TextureView>(
+            std::static_pointer_cast<D3D11Texture>(shared_from_this()), false);
+        m_defaultView = created;
+        return created;
+    }
 
     void D3D11Texture::CreateDefaultViewIfNeeded()
     {
-        if (m_defaultView) return;
-        m_defaultView = CreateRef<D3D11TextureView>(
-            std::static_pointer_cast<D3D11Texture>(shared_from_this()));
+        (void)GetDefaultView();
     }
 }

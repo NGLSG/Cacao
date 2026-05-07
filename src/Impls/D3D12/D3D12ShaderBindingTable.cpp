@@ -14,8 +14,10 @@ namespace Cacao
         uint32_t rayGenCount, uint32_t missCount,
         uint32_t hitGroupCount, uint32_t callableCount)
     {
+        if (!rtPSO)
+            throw std::runtime_error("D3D12ShaderBindingTable: rtPSO is null");
         ComPtr<ID3D12StateObjectProperties> props;
-        rtPSO->QueryInterface(IID_PPV_ARGS(&props));
+        CACAO_D3D12_CHECK(rtPSO->QueryInterface(IID_PPV_ARGS(&props)));
 
         m_entrySize = Align(D3D12_SHADER_IDENTIFIER_SIZE_IN_BYTES, D3D12_RAYTRACING_SHADER_RECORD_BYTE_ALIGNMENT);
         uint32_t totalEntries = rayGenCount + missCount + hitGroupCount + callableCount;

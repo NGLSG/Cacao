@@ -21,7 +21,7 @@ namespace Cacao
     bool D3D11Device::InitDevice()
     {
         UINT createFlags = D3D11_CREATE_DEVICE_BGRA_SUPPORT;
-#ifdef _DEBUG
+#if defined(_DEBUG) || defined(CACAO_ENABLE_GPU_VALIDATION)
         createFlags |= D3D11_CREATE_DEVICE_DEBUG;
 #endif
 
@@ -41,15 +41,29 @@ namespace Cacao
             D3D11_SDK_VERSION,
             &baseDevice, &m_featureLevel, &baseContext);
 
-        if (FAILED(hr)) return false;
-        baseDevice.As(&m_device);
-        baseContext.As(&m_immediateContext);
-        return m_device != nullptr;
+        if (FAILED(hr))
+        {
+            fprintf(stderr, "D3D11CreateDevice failed: 0x%08lX\n",
+                    static_cast<unsigned long>(hr));
+            return false;
+        }
+
+        if (FAILED(baseDevice.As(&m_device)) || !m_device)
+        {
+            fprintf(stderr, "D3D11Device: QueryInterface for ID3D11Device1 failed\n");
+            return false;
+        }
+        if (FAILED(baseContext.As(&m_immediateContext)) || !m_immediateContext)
+        {
+            fprintf(stderr, "D3D11Device: QueryInterface for ID3D11DeviceContext1 failed\n");
+            return false;
+        }
+        return true;
     }
 
     Ref<Queue> D3D11Device::GetQueue(QueueType type, uint32_t index)
     {
-        // DX11 uses immediate context; return a no-op queue wrapper
+        std::lock_guard lock(m_queueMutex);
         if (!m_pseudoQueue)
             m_pseudoQueue = CreateRef<D3D11Queue>(std::static_pointer_cast<D3D11Device>(shared_from_this()));
         return m_pseudoQueue;

@@ -4,6 +4,7 @@
 #include <Device.h>
 #include <Queue.h>
 #include <Adapter.h>
+#include <mutex>
 
 namespace Cacao
 {
@@ -63,6 +64,7 @@ namespace Cacao
         ComPtr<ID3D11DeviceContext4> m_immediateContext;
         D3D_FEATURE_LEVEL m_featureLevel = D3D_FEATURE_LEVEL_11_0;
         Ref<D3D11Queue> m_pseudoQueue;
+        std::mutex m_queueMutex;
     };
 }
 #endif

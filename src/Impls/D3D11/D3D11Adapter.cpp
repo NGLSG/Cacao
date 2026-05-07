@@ -6,7 +6,9 @@ namespace Cacao
     D3D11Adapter::D3D11Adapter(Ref<D3D11Instance> instance, ComPtr<IDXGIAdapter1> adapter)
         : m_instance(std::move(instance)), m_adapter(std::move(adapter))
     {
-        m_adapter->GetDesc1(&m_desc);
+        if (!m_adapter)
+            throw std::runtime_error("D3D11Adapter: null adapter");
+        CACAO_D3D11_CHECK(m_adapter->GetDesc1(&m_desc));
     }
 
     AdapterProperties D3D11Adapter::GetProperties() const

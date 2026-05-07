@@ -61,9 +61,9 @@ namespace Cacao
         allocDesc.HeapType = D3D12_HEAP_TYPE_DEFAULT;
 
         D3D12_RESOURCE_STATES initialState = ToD3D12ResourceState(m_currentState);
-        d3dDevice->GetAllocator()->CreateResource(
+        CACAO_D3D12_CHECK(d3dDevice->GetAllocator()->CreateResource(
             &allocDesc, &desc, initialState,
-            clearValue, &m_allocation, IID_PPV_ARGS(&m_resource));
+            clearValue, &m_allocation, IID_PPV_ARGS(&m_resource)));
     }
 
     D3D12Texture::D3D12Texture(const Ref<Device>& device, ComPtr<ID3D12Resource> resource,
@@ -90,7 +90,14 @@ namespace Cacao
 
     void D3D12Texture::CreateDefaultViewIfNeeded()
     {
-        if (m_defaultView) return;
+        (void)GetDefaultView();
+    }
+    Ref<CacaoTextureView> D3D12Texture::GetDefaultView()
+    {
+        if (m_defaultView)
+        {
+            return m_defaultView;
+        }
         TextureViewDesc desc{};
         desc.ViewType = m_createInfo.Type;
         desc.BaseMipLevel = 0;
@@ -98,13 +105,22 @@ namespace Cacao
         desc.BaseArrayLayer = 0;
         desc.ArrayLayerCount = m_createInfo.ArrayLayers;
         desc.Aspect = IsDepthStencil() ? AspectMask::DepthStencil : AspectMask::Color;
-        m_defaultView = CreateView(desc);
+        auto d3dDevice = std::dynamic_pointer_cast<D3D12Device>(m_device);
+        if (!d3dDevice || !d3dDevice->GetHandle())
+            throw std::runtime_error("D3D12Texture::GetDefaultView: device is null");
+        auto created = std::make_shared<D3D12TextureView>(shared_from_this(), desc, d3dDevice, false);
+        m_defaultView = created;
+        return created;
     }
 
     D3D12TextureView::D3D12TextureView(const Ref<Texture>& texture, const TextureViewDesc& desc,
-                                       const std::shared_ptr<D3D12Device>& d3dDevice)
-        : m_texture(texture), m_desc(desc)
+                                       const std::shared_ptr<D3D12Device>& d3dDevice, bool keepTextureAlive)
+        : m_device(d3dDevice), m_desc(desc)
     {
+        if (keepTextureAlive)
+            m_texture = texture;
+        else
+            m_textureWeak = texture;
         auto* d3dTex = static_cast<D3D12Texture*>(texture.get());
         auto* device = d3dDevice->GetHandle();
         auto usage = d3dTex->GetUsage();
@@ -159,5 +175,14 @@ namespace Cacao
             device->CreateUnorderedAccessView(d3dTex->GetHandle(), nullptr, &uavDesc, m_uavHandle);
             m_hasUAV = true;
         }
+    }
+    D3D12TextureView::~D3D12TextureView()
+    {
+        auto dev = m_device.lock();
+        if (!dev) return;
+        if (m_hasSRV) dev->FreeCbvSrvUav(m_srvHandle);
+        if (m_hasUAV) dev->FreeCbvSrvUav(m_uavHandle);
+        if (m_hasRTV) dev->FreeRTV(m_rtvHandle);
+        if (m_hasDSV) dev->FreeDSV(m_dsvHandle);
     }
 }

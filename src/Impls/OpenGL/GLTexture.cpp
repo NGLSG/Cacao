@@ -3,15 +3,28 @@
 namespace Cacao
 {
     // --- GLTextureView ---
-    GLTextureView::GLTextureView(const Ref<Texture>& texture, const TextureViewDesc& desc)
-        : m_texture(std::dynamic_pointer_cast<GLTexture>(texture)), m_desc(desc) {}
-
-    Ref<GLTextureView> GLTextureView::Create(const Ref<Texture>& texture, const TextureViewDesc& desc)
+    GLTextureView::GLTextureView(const Ref<Texture>& texture, const TextureViewDesc& desc, bool keepTextureAlive)
+        : m_desc(desc)
     {
-        return std::make_shared<GLTextureView>(texture, desc);
+        auto glTexture = std::dynamic_pointer_cast<GLTexture>(texture);
+        if (keepTextureAlive)
+            m_texture = glTexture;
+        else
+            m_textureWeak = glTexture;
     }
 
-    Ref<Texture> GLTextureView::GetTexture() const { return m_texture; }
+    Ref<GLTextureView> GLTextureView::Create(const Ref<Texture>& texture, const TextureViewDesc& desc,
+                                             bool keepTextureAlive)
+    {
+        return std::make_shared<GLTextureView>(texture, desc, keepTextureAlive);
+    }
+
+    Ref<Texture> GLTextureView::GetTexture() const
+    {
+        if (m_texture)
+            return m_texture;
+        return m_textureWeak.lock();
+    }
     const TextureViewDesc& GLTextureView::GetDesc() const { return m_desc; }
 
     // --- GLTexture ---
@@ -54,6 +67,7 @@ namespace Cacao
 
     GLTexture::~GLTexture()
     {
+        m_defaultView.reset();
         if (m_texture)
             glDeleteTextures(1, &m_texture);
     }
@@ -76,17 +90,19 @@ namespace Cacao
 
     Ref<CacaoTextureView> GLTexture::GetDefaultView()
     {
-        CreateDefaultViewIfNeeded();
-        return m_defaultView;
+        if (m_defaultView)
+        {
+            return m_defaultView;
+        }
+        TextureViewDesc desc{};
+        auto created = GLTextureView::Create(shared_from_this(), desc, false);
+        m_defaultView = created;
+        return created;
     }
 
     void GLTexture::CreateDefaultViewIfNeeded()
     {
-        if (!m_defaultView)
-        {
-            TextureViewDesc desc{};
-            m_defaultView = GLTextureView::Create(shared_from_this(), desc);
-        }
+        (void)GetDefaultView();
     }
 
     void GLTexture::UploadData(const void* data, uint32_t width, uint32_t height,

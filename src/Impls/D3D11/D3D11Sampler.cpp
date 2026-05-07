@@ -63,6 +63,6 @@ namespace Cacao
             break;
         }
 
-        device->GetNativeDevice()->CreateSamplerState(&desc, &m_sampler);
+        CACAO_D3D11_CHECK(device->GetNativeDevice()->CreateSamplerState(&desc, &m_sampler));
     }
 }

@@ -6,21 +6,29 @@
 namespace Cacao
 {
     class VKTexture;
+    class VKDevice;
     class Device;
     class CACAO_API VKTextureView : public CacaoTextureView
     {
     private:
         Ref<VKTexture> m_texture;
+        Weak<VKTexture> m_textureWeak;
+        Ref<VKDevice> m_device;
         TextureViewDesc m_desc;
         vk::ImageView m_imageView;
+        bool m_ownsImageView = true;
         friend class VKCommandBufferEncoder;
         friend class VKDescriptorSet;
     public:
-        VKTextureView(const Ref<Texture>& texture, const TextureViewDesc& desc);
-        static Ref<VKTextureView> Create(const Ref<Texture>& texture, const TextureViewDesc& desc);
-        VKTextureView(const Ref<Texture>& texture, const vk::ImageView& view, TextureViewDesc desc);
+        VKTextureView(const Ref<Texture>& texture, const TextureViewDesc& desc, bool keepTextureAlive = true);
+        static Ref<VKTextureView> Create(const Ref<Texture>& texture, const TextureViewDesc& desc,
+                                         bool keepTextureAlive = true);
+        VKTextureView(const Ref<Texture>& texture, const vk::ImageView& view, TextureViewDesc desc,
+                      bool ownsImageView = true, bool keepTextureAlive = true);
         static Ref<VKTextureView> Create(const Ref<Texture>& texture, const vk::ImageView& view,
-                                         const TextureViewDesc& desc);
+                                         const TextureViewDesc& desc, bool ownsImageView = true,
+                                         bool keepTextureAlive = true);
+        ~VKTextureView() override;
         Ref<Texture> GetTexture() const override;
         const TextureViewDesc& GetDesc() const override;
         vk::ImageView& GetHandle()
@@ -61,10 +69,7 @@ namespace Cacao
         ResourceState GetCurrentState() const override;
         Ref<CacaoTextureView> CreateView(const TextureViewDesc& desc) override;
         ~VKTexture() override;
-        Ref<CacaoTextureView> GetDefaultView() override
-        {
-            return m_view;
-        }
+        Ref<CacaoTextureView> GetDefaultView() override;
         vk::Image& GetHandle() { return m_image; }
         void CreateDefaultViewIfNeeded() override;
     };

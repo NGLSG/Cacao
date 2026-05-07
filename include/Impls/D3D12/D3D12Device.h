@@ -17,13 +17,42 @@ namespace Cacao
         uint32_t descriptorSize = 0;
         std::atomic<uint32_t> next{0};
         uint32_t capacity = 0;
+        std::mutex freeMutex;
+        std::vector<uint32_t> freeList;
 
         D3D12_CPU_DESCRIPTOR_HANDLE Allocate()
         {
-            uint32_t idx = next.fetch_add(1, std::memory_order_relaxed);
+            uint32_t idx;
+            {
+                std::lock_guard lock(freeMutex);
+                if (!freeList.empty())
+                {
+                    idx = freeList.back();
+                    freeList.pop_back();
+                }
+                else
+                {
+                    idx = next.fetch_add(1, std::memory_order_relaxed);
+                    if (idx >= capacity)
+                    {
+                        next.fetch_sub(1, std::memory_order_relaxed);
+                        throw std::runtime_error("D3D12 descriptor heap exhausted");
+                    }
+                }
+            }
             D3D12_CPU_DESCRIPTOR_HANDLE handle = heap->GetCPUDescriptorHandleForHeapStart();
             handle.ptr += static_cast<SIZE_T>(idx) * descriptorSize;
             return handle;
+        }
+
+        void Free(D3D12_CPU_DESCRIPTOR_HANDLE handle)
+        {
+            if (!heap || handle.ptr == 0 || descriptorSize == 0) return;
+            SIZE_T base = heap->GetCPUDescriptorHandleForHeapStart().ptr;
+            if (handle.ptr < base) return;
+            uint32_t idx = static_cast<uint32_t>((handle.ptr - base) / descriptorSize);
+            std::lock_guard lock(freeMutex);
+            freeList.push_back(idx);
         }
     };
 
@@ -57,6 +86,7 @@ namespace Cacao
         std::unordered_map<std::thread::id, ThreadCommandData> m_threadCommandData;
 
         std::unordered_map<uint64_t, Ref<Queue>> m_queueCache;
+        std::mutex m_queueCacheMutex;
 
         ComPtr<ID3D12PipelineLibrary1> m_pipelineLibrary;
         std::vector<uint8_t> m_psoLibraryBlob;
@@ -97,6 +127,9 @@ namespace Cacao
         D3D12_CPU_DESCRIPTOR_HANDLE AllocateRTV() { return m_rtvPool.Allocate(); }
         D3D12_CPU_DESCRIPTOR_HANDLE AllocateDSV() { return m_dsvPool.Allocate(); }
         D3D12_CPU_DESCRIPTOR_HANDLE AllocateCbvSrvUav() { return m_cbvSrvUavPool.Allocate(); }
+        void FreeRTV(D3D12_CPU_DESCRIPTOR_HANDLE h) { m_rtvPool.Free(h); }
+        void FreeDSV(D3D12_CPU_DESCRIPTOR_HANDLE h) { m_dsvPool.Free(h); }
+        void FreeCbvSrvUav(D3D12_CPU_DESCRIPTOR_HANDLE h) { m_cbvSrvUavPool.Free(h); }
 
         ComPtr<ID3D12CommandAllocator> AcquireCommandAllocator();
         void RecycleCommandAllocator(ComPtr<ID3D12CommandAllocator> alloc);

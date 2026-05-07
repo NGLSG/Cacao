@@ -14,8 +14,9 @@ namespace Cacao
         struct PoolEntry
         {
             ComPtr<ID3D11Buffer> buffer;
-            uint64_t size;
-            bool inUse;
+            uint64_t size = 0;
+            bool inUse = false;
+            bool mapped = false;
         };
         std::vector<PoolEntry> m_pool;
         Ref<D3D11Device> m_device;

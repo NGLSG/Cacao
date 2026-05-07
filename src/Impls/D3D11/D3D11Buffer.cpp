@@ -39,7 +39,7 @@ namespace Cacao
             pInitData = &initData;
         }
 
-        m_device->GetNativeDevice()->CreateBuffer(&desc, pInitData, &m_buffer);
+        CACAO_D3D11_CHECK(m_device->GetNativeDevice()->CreateBuffer(&desc, pInitData, &m_buffer));
     }
 
     void* D3D11Buffer::Map()
@@ -113,7 +113,13 @@ namespace Cacao
             structDesc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
             structDesc.Usage = D3D11_USAGE_DEFAULT;
             structDesc.CPUAccessFlags = 0;
-            dev->CreateBuffer(&structDesc, nullptr, &m_structuredBuffer);
+            HRESULT hrSb = dev->CreateBuffer(&structDesc, nullptr, &m_structuredBuffer);
+            if (FAILED(hrSb))
+            {
+                fprintf(stderr, "D3D11Buffer: CreateBuffer (structured) failed: 0x%08lX\n",
+                        static_cast<unsigned long>(hrSb));
+                m_structuredBuffer.Reset();
+            }
             if (m_structuredBuffer)
                 m_device->GetImmediateContext()->CopyResource(m_structuredBuffer.Get(), m_buffer.Get());
         }
@@ -124,8 +130,13 @@ namespace Cacao
         d3d11SrvDesc.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
         d3d11SrvDesc.Format = DXGI_FORMAT_UNKNOWN;
         d3d11SrvDesc.Buffer.FirstElement = 0;
-        d3d11SrvDesc.Buffer.NumElements = static_cast<UINT>(m_size / stride);
+        d3d11SrvDesc.Buffer.NumElements = stride > 0 ? static_cast<UINT>(m_size / stride) : 0;
         HRESULT hr = dev->CreateShaderResourceView(targetBuf, &d3d11SrvDesc, &m_structuredSRV);
-        fprintf(stderr, "  CreateSRV hr=0x%08X srv=%p structured=%p\n", (unsigned)hr, m_structuredSRV.Get(), m_structuredBuffer.Get());
+        if (FAILED(hr))
+        {
+            fprintf(stderr, "D3D11Buffer: CreateShaderResourceView (structured) failed: 0x%08lX\n",
+                    static_cast<unsigned long>(hr));
+            m_structuredSRV.Reset();
+        }
     }
 }

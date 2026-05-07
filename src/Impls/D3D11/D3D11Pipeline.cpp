@@ -98,6 +98,8 @@ namespace Cacao
             auto bc = vsModule->GetBytecode();
             HRESULT hr = dev->CreateVertexShader(bc.data(), bc.size(), nullptr, &m_vs);
             fprintf(stderr, "D3D11: CreateVertexShader hr=0x%08X vs=%p bc=%zu\n", (unsigned)hr, m_vs.Get(), bc.size());
+            if (FAILED(hr))
+                throw std::runtime_error("D3D11GraphicsPipeline: CreateVertexShader failed");
 
             std::vector<D3D11_INPUT_ELEMENT_DESC> elements;
             for (auto& attr : info.VertexAttributes)
@@ -122,8 +124,8 @@ namespace Cacao
                 elements.push_back(elem);
             }
             if (!elements.empty())
-                dev->CreateInputLayout(elements.data(), static_cast<UINT>(elements.size()),
-                    bc.data(), bc.size(), &m_inputLayout);
+                CACAO_D3D11_CHECK(dev->CreateInputLayout(elements.data(), static_cast<UINT>(elements.size()),
+                    bc.data(), bc.size(), &m_inputLayout));
         }
 
         if (!info.VertexBindings.empty())
@@ -134,12 +136,14 @@ namespace Cacao
             auto bc = psModule->GetBytecode();
             HRESULT hr = dev->CreatePixelShader(bc.data(), bc.size(), nullptr, &m_ps);
             fprintf(stderr, "D3D11: CreatePixelShader hr=0x%08X ps=%p bc=%zu\n", (unsigned)hr, m_ps.Get(), bc.size());
+            if (FAILED(hr))
+                throw std::runtime_error("D3D11GraphicsPipeline: CreatePixelShader failed");
         }
 
         if (gsModule)
         {
             auto bc = gsModule->GetBytecode();
-            dev->CreateGeometryShader(bc.data(), bc.size(), nullptr, &m_gs);
+            CACAO_D3D11_CHECK(dev->CreateGeometryShader(bc.data(), bc.size(), nullptr, &m_gs));
         }
 
         {
@@ -154,7 +158,7 @@ namespace Cacao
             rd.ScissorEnable = TRUE;
             rd.MultisampleEnable = (info.Multisample.RasterizationSamples > 1);
             rd.AntialiasedLineEnable = FALSE;
-            dev->CreateRasterizerState(&rd, &m_rasterState);
+            CACAO_D3D11_CHECK(dev->CreateRasterizerState(&rd, &m_rasterState));
         }
 
         {
@@ -173,7 +177,7 @@ namespace Cacao
             };
             dsd.FrontFace = mapStencilFace(info.DepthStencil.Front);
             dsd.BackFace = mapStencilFace(info.DepthStencil.Back);
-            dev->CreateDepthStencilState(&dsd, &m_depthStencilState);
+            CACAO_D3D11_CHECK(dev->CreateDepthStencilState(&dsd, &m_depthStencilState));
         }
 
         {
@@ -201,7 +205,7 @@ namespace Cacao
             {
                 bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
             }
-            dev->CreateBlendState(&bd, &m_blendState);
+            CACAO_D3D11_CHECK(dev->CreateBlendState(&bd, &m_blendState));
         }
 
         switch (info.InputAssembly.Topology)
@@ -226,7 +230,7 @@ namespace Cacao
         {
             auto* mod = static_cast<D3D11ShaderModule*>(info.ComputeShader.get());
             auto bc = mod->GetBytecode();
-            m_device->GetNativeDevice()->CreateComputeShader(bc.data(), bc.size(), nullptr, &m_cs);
+            CACAO_D3D11_CHECK(m_device->GetNativeDevice()->CreateComputeShader(bc.data(), bc.size(), nullptr, &m_cs));
         }
     }
 }

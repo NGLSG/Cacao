@@ -2,6 +2,7 @@
 #define CACAO_GLDEVICE_H
 #include "Device.h"
 #include "GLCommon.h"
+#include <mutex>
 
 namespace Cacao
 {
@@ -40,6 +41,7 @@ namespace Cacao
     private:
         Ref<Adapter> m_parentAdapter;
         Ref<Queue> m_queue;
+        std::mutex m_queueMutex;
         GLint m_maxTextureSize = 0;
         GLint m_maxComputeWorkGroupCount[3] = {};
     };

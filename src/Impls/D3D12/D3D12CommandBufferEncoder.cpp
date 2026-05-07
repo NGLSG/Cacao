@@ -26,17 +26,17 @@ namespace Cacao
         : m_device(device), m_type(type), m_allocator(std::move(allocator))
     {
         auto d3dDevice = std::dynamic_pointer_cast<D3D12Device>(device);
-        d3dDevice->GetHandle()->CreateCommandList(
+        CACAO_D3D12_CHECK(d3dDevice->GetHandle()->CreateCommandList(
             0, D3D12_COMMAND_LIST_TYPE_DIRECT,
-            m_allocator.Get(), nullptr, IID_PPV_ARGS(&m_commandList));
-        m_commandList->Close();
+            m_allocator.Get(), nullptr, IID_PPV_ARGS(&m_commandList)));
+        CACAO_D3D12_CHECK(m_commandList->Close());
     }
 
     void D3D12CommandBufferEncoder::Reset()
     {
         if (m_isRecording)
         {
-            m_commandList->Close();
+            CACAO_D3D12_CHECK(m_commandList->Close());
             m_isRecording = false;
         }
     }
@@ -45,15 +45,15 @@ namespace Cacao
     {
         if (!m_isRecording)
         {
-            m_allocator->Reset();
-            m_commandList->Reset(m_allocator.Get(), nullptr);
+            CACAO_D3D12_CHECK(m_allocator->Reset());
+            CACAO_D3D12_CHECK(m_commandList->Reset(m_allocator.Get(), nullptr));
             m_isRecording = true;
         }
     }
 
     void D3D12CommandBufferEncoder::End()
     {
-        m_commandList->Close();
+        CACAO_D3D12_CHECK(m_commandList->Close());
         m_isRecording = false;
     }
 
@@ -462,9 +462,8 @@ namespace Cacao
         sigDesc.pArgumentDescs = &argDesc;
 
         ComPtr<ID3D12CommandSignature> cmdSig;
-        d3dDevice->GetHandle()->CreateCommandSignature(&sigDesc, nullptr, IID_PPV_ARGS(&cmdSig));
-        if (cmdSig)
-            m_commandList->ExecuteIndirect(cmdSig.Get(), drawCount, d3dBuf->GetHandle(), offset, nullptr, 0);
+        CACAO_D3D12_CHECK(d3dDevice->GetHandle()->CreateCommandSignature(&sigDesc, nullptr, IID_PPV_ARGS(&cmdSig)));
+        m_commandList->ExecuteIndirect(cmdSig.Get(), drawCount, d3dBuf->GetHandle(), offset, nullptr, 0);
     }
 
     void D3D12CommandBufferEncoder::DrawIndexedIndirect(const Ref<Buffer>& argBuffer, uint64_t offset,
@@ -481,9 +480,8 @@ namespace Cacao
         sigDesc.pArgumentDescs = &argDesc;
 
         ComPtr<ID3D12CommandSignature> cmdSig;
-        d3dDevice->GetHandle()->CreateCommandSignature(&sigDesc, nullptr, IID_PPV_ARGS(&cmdSig));
-        if (cmdSig)
-            m_commandList->ExecuteIndirect(cmdSig.Get(), drawCount, d3dBuf->GetHandle(), offset, nullptr, 0);
+        CACAO_D3D12_CHECK(d3dDevice->GetHandle()->CreateCommandSignature(&sigDesc, nullptr, IID_PPV_ARGS(&cmdSig)));
+        m_commandList->ExecuteIndirect(cmdSig.Get(), drawCount, d3dBuf->GetHandle(), offset, nullptr, 0);
     }
 
     void D3D12CommandBufferEncoder::DispatchIndirect(const Ref<Buffer>& argBuffer, uint64_t offset)
@@ -499,9 +497,8 @@ namespace Cacao
         sigDesc.pArgumentDescs = &argDesc;
 
         ComPtr<ID3D12CommandSignature> cmdSig;
-        d3dDevice->GetHandle()->CreateCommandSignature(&sigDesc, nullptr, IID_PPV_ARGS(&cmdSig));
-        if (cmdSig)
-            m_commandList->ExecuteIndirect(cmdSig.Get(), 1, d3dBuf->GetHandle(), offset, nullptr, 0);
+        CACAO_D3D12_CHECK(d3dDevice->GetHandle()->CreateCommandSignature(&sigDesc, nullptr, IID_PPV_ARGS(&cmdSig)));
+        m_commandList->ExecuteIndirect(cmdSig.Get(), 1, d3dBuf->GetHandle(), offset, nullptr, 0);
     }
 
     void D3D12CommandBufferEncoder::DrawIndirectCount(const Ref<Buffer>& argBuffer, uint64_t offset,
@@ -520,11 +517,10 @@ namespace Cacao
         sigDesc.pArgumentDescs = &argDesc;
 
         ComPtr<ID3D12CommandSignature> cmdSig;
-        d3dDevice->GetHandle()->CreateCommandSignature(&sigDesc, nullptr, IID_PPV_ARGS(&cmdSig));
-        if (cmdSig)
-            m_commandList->ExecuteIndirect(cmdSig.Get(), maxDrawCount,
-                d3dArg->GetHandle(), offset,
-                d3dCount->GetHandle(), countOffset);
+        CACAO_D3D12_CHECK(d3dDevice->GetHandle()->CreateCommandSignature(&sigDesc, nullptr, IID_PPV_ARGS(&cmdSig)));
+        m_commandList->ExecuteIndirect(cmdSig.Get(), maxDrawCount,
+            d3dArg->GetHandle(), offset,
+            d3dCount->GetHandle(), countOffset);
     }
 
     void D3D12CommandBufferEncoder::DrawIndexedIndirectCount(const Ref<Buffer>& argBuffer, uint64_t offset,
@@ -543,11 +539,10 @@ namespace Cacao
         sigDesc.pArgumentDescs = &argDesc;
 
         ComPtr<ID3D12CommandSignature> cmdSig;
-        d3dDevice->GetHandle()->CreateCommandSignature(&sigDesc, nullptr, IID_PPV_ARGS(&cmdSig));
-        if (cmdSig)
-            m_commandList->ExecuteIndirect(cmdSig.Get(), maxDrawCount,
-                d3dArg->GetHandle(), offset,
-                d3dCount->GetHandle(), countOffset);
+        CACAO_D3D12_CHECK(d3dDevice->GetHandle()->CreateCommandSignature(&sigDesc, nullptr, IID_PPV_ARGS(&cmdSig)));
+        m_commandList->ExecuteIndirect(cmdSig.Get(), maxDrawCount,
+            d3dArg->GetHandle(), offset,
+            d3dCount->GetHandle(), countOffset);
     }
 
     void D3D12CommandBufferEncoder::DispatchMesh(uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ)

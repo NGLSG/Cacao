@@ -8,7 +8,6 @@ namespace Cacao
     bool D3D11Instance::Initialize(const InstanceCreateInfo& createInfo)
     {
         m_createInfo = createInfo;
-        UINT flags = 0;
         for (auto f : createInfo.enabledFeatures)
         {
             if (f == InstanceFeature::ValidationLayer)
@@ -20,18 +19,36 @@ namespace Cacao
         HRESULT hr = CreateDXGIFactory2(
             m_debugEnabled ? DXGI_CREATE_FACTORY_DEBUG : 0,
             IID_PPV_ARGS(&m_factory));
-        return SUCCEEDED(hr);
+        if (FAILED(hr) || !m_factory)
+        {
+            fprintf(stderr, "D3D11Instance: CreateDXGIFactory2 failed: 0x%08lX\n",
+                    static_cast<unsigned long>(hr));
+            return false;
+        }
+        return true;
     }
 
     std::vector<Ref<Adapter>> D3D11Instance::EnumerateAdapters()
     {
         std::vector<Ref<Adapter>> adapters;
+        if (!m_factory) return adapters;
+
         ComPtr<IDXGIAdapter1> adapter;
         for (UINT i = 0; m_factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i)
         {
-            DXGI_ADAPTER_DESC1 desc;
-            adapter->GetDesc1(&desc);
-            if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) continue;
+            if (!adapter) continue;
+            DXGI_ADAPTER_DESC1 desc{};
+            HRESULT hr = adapter->GetDesc1(&desc);
+            if (FAILED(hr))
+            {
+                adapter.Reset();
+                continue;
+            }
+            if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE)
+            {
+                adapter.Reset();
+                continue;
+            }
 
             auto self = std::static_pointer_cast<D3D11Instance>(shared_from_this());
             adapters.push_back(CreateRef<D3D11Adapter>(self, adapter));

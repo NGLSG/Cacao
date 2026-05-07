@@ -28,6 +28,8 @@ namespace Cacao
         uint32_t FindQueueFamilyIndex(QueueType type) const override;
 
         ::WGPUAdapter GetNativeAdapter() const { return m_adapter; }
+        ::WGPUInstance GetParentInstance() const;
+
     };
 }
 

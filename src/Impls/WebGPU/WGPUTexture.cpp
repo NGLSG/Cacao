@@ -5,9 +5,13 @@ namespace Cacao
     // --- WGPUTextureViewImpl ---
 
     WGPUTextureViewImpl::WGPUTextureViewImpl(::WGPUTextureView view, const Ref<Texture>& texture,
-                                              const TextureViewDesc& desc)
-        : m_view(view), m_texture(texture), m_desc(desc)
+                                              const TextureViewDesc& desc, bool keepTextureAlive)
+        : m_view(view), m_desc(desc)
     {
+        if (keepTextureAlive)
+            m_texture = texture;
+        else
+            m_textureWeak = texture;
     }
 
     WGPUTextureViewImpl::~WGPUTextureViewImpl()
@@ -19,7 +23,12 @@ namespace Cacao
         }
     }
 
-    Ref<Texture> WGPUTextureViewImpl::GetTexture() const { return m_texture; }
+    Ref<Texture> WGPUTextureViewImpl::GetTexture() const
+    {
+        if (m_texture)
+            return m_texture;
+        return m_textureWeak.lock();
+    }
     const TextureViewDesc& WGPUTextureViewImpl::GetDesc() const { return m_desc; }
 
     // --- WGPUTextureImpl ---
@@ -96,14 +105,10 @@ namespace Cacao
 
     Ref<CacaoTextureView> WGPUTextureImpl::GetDefaultView()
     {
-        return m_defaultView;
-    }
-
-    void WGPUTextureImpl::CreateDefaultViewIfNeeded()
-    {
         if (m_defaultView)
-            return;
-
+        {
+            return m_defaultView;
+        }
         TextureViewDesc desc;
         desc.ViewType = m_createInfo.Type;
         desc.FormatOverride = Format::UNDEFINED;
@@ -112,7 +117,29 @@ namespace Cacao
         desc.BaseArrayLayer = 0;
         desc.ArrayLayerCount = m_createInfo.ArrayLayers;
         desc.Aspect = IsDepthFormat(m_createInfo.Format) ? AspectMask::Depth : AspectMask::Color;
+        WGPUTextureViewDescriptor viewDesc = {};
+        viewDesc.format = (desc.FormatOverride != Format::UNDEFINED)
+                          ? ToWGPUFormat(desc.FormatOverride)
+                          : ToWGPUFormat(m_createInfo.Format);
+        viewDesc.dimension = ToWGPUTextureViewDimension(desc.ViewType);
+        viewDesc.baseMipLevel = desc.BaseMipLevel;
+        viewDesc.mipLevelCount = desc.MipLevelCount;
+        viewDesc.baseArrayLayer = desc.BaseArrayLayer;
+        viewDesc.arrayLayerCount = desc.ArrayLayerCount;
+        if (desc.Aspect & AspectMask::Depth)
+            viewDesc.aspect = WGPUTextureAspect_DepthOnly;
+        else if (desc.Aspect & AspectMask::Stencil)
+            viewDesc.aspect = WGPUTextureAspect_StencilOnly;
+        else
+            viewDesc.aspect = WGPUTextureAspect_All;
+        auto created = std::make_shared<WGPUTextureViewImpl>(
+            wgpuTextureCreateView(m_texture, &viewDesc), shared_from_this(), desc, false);
+        m_defaultView = created;
+        return created;
+    }
 
-        m_defaultView = CreateView(desc);
+    void WGPUTextureImpl::CreateDefaultViewIfNeeded()
+    {
+        (void)GetDefaultView();
     }
 }

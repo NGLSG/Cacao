@@ -14,8 +14,15 @@ namespace Cacao
     {
     public:
         D3D12TextureView(const Ref<Texture>& texture, const TextureViewDesc& desc,
-                         const std::shared_ptr<D3D12Device>& d3dDevice);
-        Ref<Texture> GetTexture() const override { return m_texture; }
+                         const std::shared_ptr<D3D12Device>& d3dDevice,
+                         bool keepTextureAlive = true);
+        ~D3D12TextureView() override;
+        Ref<Texture> GetTexture() const override
+        {
+            if (m_texture)
+                return m_texture;
+            return m_textureWeak.lock();
+        }
         const TextureViewDesc& GetDesc() const override { return m_desc; }
 
         D3D12_CPU_DESCRIPTOR_HANDLE GetSRVHandle() const { return m_srvHandle; }
@@ -29,6 +36,8 @@ namespace Cacao
 
     private:
         Ref<Texture> m_texture;
+        Weak<Texture> m_textureWeak;
+        Weak<D3D12Device> m_device;
         TextureViewDesc m_desc;
         D3D12_CPU_DESCRIPTOR_HANDLE m_srvHandle = {};
         D3D12_CPU_DESCRIPTOR_HANDLE m_rtvHandle = {};
@@ -54,7 +63,7 @@ namespace Cacao
         TextureUsageFlags GetUsage() const override { return m_createInfo.Usage; }
         ResourceState GetCurrentState() const override { return m_currentState; }
         Ref<CacaoTextureView> CreateView(const TextureViewDesc& desc) override;
-        Ref<CacaoTextureView> GetDefaultView() override { return m_defaultView; }
+        Ref<CacaoTextureView> GetDefaultView() override;
         void CreateDefaultViewIfNeeded() override;
 
         ID3D12Resource* GetHandle() const { return m_resource.Get(); }

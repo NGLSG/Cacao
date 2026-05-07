@@ -13,13 +13,15 @@ namespace Cacao
     private:
         ::WGPUTextureView m_view = nullptr;
         Ref<Texture> m_texture;
+        Weak<Texture> m_textureWeak;
         TextureViewDesc m_desc;
 
         friend class WGPUCommandBufferEncoder;
         friend class WGPUDescriptorSet;
 
     public:
-        WGPUTextureViewImpl(::WGPUTextureView view, const Ref<Texture>& texture, const TextureViewDesc& desc);
+        WGPUTextureViewImpl(::WGPUTextureView view, const Ref<Texture>& texture, const TextureViewDesc& desc,
+                            bool keepTextureAlive = true);
         ~WGPUTextureViewImpl() override;
 
         Ref<Texture> GetTexture() const override;

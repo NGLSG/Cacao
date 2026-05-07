@@ -7,10 +7,13 @@ namespace Cacao
 {
     SurfaceCapabilities D3D11Surface::GetCapabilities(const Ref<Adapter>& adapter)
     {
-        RECT rect;
-        GetClientRect(m_hwnd, &rect);
-        uint32_t w = rect.right - rect.left;
-        uint32_t h = rect.bottom - rect.top;
+        RECT rect{};
+        uint32_t w = 0, h = 0;
+        if (m_hwnd && GetClientRect(m_hwnd, &rect))
+        {
+            w = static_cast<uint32_t>(std::max<LONG>(0, rect.right - rect.left));
+            h = static_cast<uint32_t>(std::max<LONG>(0, rect.bottom - rect.top));
+        }
 
         return SurfaceCapabilities{
             .minImageCount = 2,

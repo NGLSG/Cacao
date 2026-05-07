@@ -11,13 +11,15 @@ namespace Cacao
     class CACAO_API GLTextureView : public CacaoTextureView
     {
     public:
-        GLTextureView(const Ref<Texture>& texture, const TextureViewDesc& desc);
-        static Ref<GLTextureView> Create(const Ref<Texture>& texture, const TextureViewDesc& desc);
+        GLTextureView(const Ref<Texture>& texture, const TextureViewDesc& desc, bool keepTextureAlive = true);
+        static Ref<GLTextureView> Create(const Ref<Texture>& texture, const TextureViewDesc& desc,
+                                         bool keepTextureAlive = true);
         Ref<Texture> GetTexture() const override;
         const TextureViewDesc& GetDesc() const override;
 
     private:
         Ref<GLTexture> m_texture;
+        Weak<GLTexture> m_textureWeak;
         TextureViewDesc m_desc;
     };
 

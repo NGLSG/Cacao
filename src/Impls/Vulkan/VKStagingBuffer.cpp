@@ -21,6 +21,8 @@ namespace Cacao
 
     VKStagingBlock& VKStagingBufferPool::GetOrCreateBlock(uint64_t requiredSize)
     {
+        if (m_currentFrame >= m_frameBlocks.size())
+            throw std::out_of_range("VKStagingBufferPool: m_currentFrame out of range");
         auto& blocks = m_frameBlocks[m_currentFrame];
 
         if (!blocks.empty())
@@ -40,10 +42,14 @@ namespace Cacao
 
         auto buffer = std::dynamic_pointer_cast<VKBuffer>(
             m_device->CreateBuffer(bufferInfo));
+        if (!buffer)
+            throw std::runtime_error("VKStagingBufferPool: failed to create staging block buffer");
 
         VKStagingBlock block;
         block.buffer = buffer;
         block.mappedPtr = buffer->Map();
+        if (!block.mappedPtr)
+            throw std::runtime_error("VKStagingBufferPool: failed to map staging block buffer");
         block.size = allocSize;
         block.offset = 0;
 

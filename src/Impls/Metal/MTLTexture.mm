@@ -54,9 +54,14 @@ namespace Cacao
 
     // --- MTLTextureViewImpl ---
 
-    MTLTextureViewImpl::MTLTextureViewImpl(id textureView, const Ref<Texture>& texture, const TextureViewDesc& desc)
-        : m_view(textureView), m_texture(texture), m_desc(desc)
+    MTLTextureViewImpl::MTLTextureViewImpl(id textureView, const Ref<Texture>& texture, const TextureViewDesc& desc,
+                                           bool keepTextureAlive)
+        : m_view(textureView), m_desc(desc)
     {
+        if (keepTextureAlive)
+            m_texture = texture;
+        else
+            m_textureWeak = texture;
     }
 
     MTLTextureViewImpl::~MTLTextureViewImpl()
@@ -64,7 +69,12 @@ namespace Cacao
         m_view = nil;
     }
 
-    Ref<Texture> MTLTextureViewImpl::GetTexture() const { return m_texture; }
+    Ref<Texture> MTLTextureViewImpl::GetTexture() const
+    {
+        if (m_texture)
+            return m_texture;
+        return m_textureWeak.lock();
+    }
     const TextureViewDesc& MTLTextureViewImpl::GetDesc() const { return m_desc; }
 
     // --- MTLTextureImpl ---
@@ -133,13 +143,10 @@ namespace Cacao
 
     Ref<CacaoTextureView> MTLTextureImpl::GetDefaultView()
     {
-        return m_defaultView;
-    }
-
-    void MTLTextureImpl::CreateDefaultViewIfNeeded()
-    {
-        if (m_defaultView) return;
-
+        if (m_defaultView)
+        {
+            return m_defaultView;
+        }
         TextureViewDesc desc;
         desc.ViewType = m_createInfo.Type;
         desc.FormatOverride = Format::UNDEFINED;
@@ -148,8 +155,19 @@ namespace Cacao
         desc.BaseArrayLayer = 0;
         desc.ArrayLayerCount = m_createInfo.ArrayLayers;
         desc.Aspect = IsDepthFormat(m_createInfo.Format) ? AspectMask::Depth : AspectMask::Color;
+        id<MTLTexture> baseTex = (id<MTLTexture>)m_texture;
+        id<MTLTexture> viewTex = [baseTex newTextureViewWithPixelFormat:baseTex.pixelFormat
+                                                             textureType:ToMTLTextureType(desc.ViewType)
+                                                                  levels:NSMakeRange(desc.BaseMipLevel, desc.MipLevelCount)
+                                                                  slices:NSMakeRange(desc.BaseArrayLayer, desc.ArrayLayerCount)];
+        auto created = std::make_shared<MTLTextureViewImpl>((id)viewTex, shared_from_this(), desc, false);
+        m_defaultView = created;
+        return created;
+    }
 
-        m_defaultView = CreateView(desc);
+    void MTLTextureImpl::CreateDefaultViewIfNeeded()
+    {
+        (void)GetDefaultView();
     }
 }
 #endif // __APPLE__

@@ -25,6 +25,8 @@ namespace Cacao
     using Box = std::unique_ptr<T>;
     template <typename T>
     using Ref = std::shared_ptr<T>;
+    template <typename T>
+    using Weak = std::weak_ptr<T>;
     template <typename T, typename... Args>
     constexpr Box<T> CreateBox(Args&&... args)
     {

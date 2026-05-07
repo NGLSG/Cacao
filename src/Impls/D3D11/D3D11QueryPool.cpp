@@ -22,7 +22,7 @@ namespace Cacao
         queryDesc.Query = ToD3D11QueryType(info.Type);
 
         for (uint32_t i = 0; i < info.Count; i++)
-            device->GetNativeDevice()->CreateQuery(&queryDesc, &m_queries[i]);
+            CACAO_D3D11_CHECK(device->GetNativeDevice()->CreateQuery(&queryDesc, &m_queries[i]));
     }
 
     void D3D11QueryPool::Reset(uint32_t firstQuery, uint32_t queryCount)
@@ -33,6 +33,8 @@ namespace Cacao
     bool D3D11QueryPool::GetResults(uint32_t firstQuery, uint32_t queryCount,
                                      std::vector<uint64_t>& outResults, bool wait)
     {
+        if (firstQuery + queryCount > m_queries.size())
+            throw std::out_of_range("D3D11QueryPool::GetResults: firstQuery+queryCount out of range");
         auto* ctx = m_device->GetImmediateContext();
         outResults.resize(queryCount);
 
@@ -41,6 +43,7 @@ namespace Cacao
             uint64_t result = 0;
             HRESULT hr = ctx->GetData(m_queries[firstQuery + i].Get(), &result, sizeof(uint64_t), wait ? 0 : D3D11_ASYNC_GETDATA_DONOTFLUSH);
             if (hr == S_FALSE) return false;
+            if (FAILED(hr)) return false;
             outResults[i] = result;
         }
         return true;

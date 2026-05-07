@@ -26,9 +26,19 @@ namespace Cacao
             D3D12_ROOT_SIGNATURE_DESC rsDesc = {};
             rsDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
             ComPtr<ID3DBlob> signatureBlob, errorBlob;
-            D3D12SerializeRootSignature(&rsDesc, D3D_ROOT_SIGNATURE_VERSION_1, &signatureBlob, &errorBlob);
-            d3dDevice->GetHandle()->CreateRootSignature(0, signatureBlob->GetBufferPointer(),
-                signatureBlob->GetBufferSize(), IID_PPV_ARGS(&m_rootSignature));
+            HRESULT hrSerialize = D3D12SerializeRootSignature(&rsDesc, D3D_ROOT_SIGNATURE_VERSION_1, &signatureBlob, &errorBlob);
+            if (FAILED(hrSerialize))
+            {
+                if (errorBlob)
+                {
+                    fprintf(stderr, "D3D12: SerializeRootSignature failed: %.*s\n",
+                            static_cast<int>(errorBlob->GetBufferSize()),
+                            static_cast<const char*>(errorBlob->GetBufferPointer()));
+                }
+                throw std::runtime_error("D3D12GraphicsPipeline: D3D12SerializeRootSignature failed");
+            }
+            CACAO_D3D12_CHECK(d3dDevice->GetHandle()->CreateRootSignature(0, signatureBlob->GetBufferPointer(),
+                signatureBlob->GetBufferSize(), IID_PPV_ARGS(&m_rootSignature)));
         }
 
         D3D12_GRAPHICS_PIPELINE_STATE_DESC psoDesc = {};
@@ -140,9 +150,19 @@ namespace Cacao
         {
             D3D12_ROOT_SIGNATURE_DESC rsDesc = {};
             ComPtr<ID3DBlob> signatureBlob, errorBlob;
-            D3D12SerializeRootSignature(&rsDesc, D3D_ROOT_SIGNATURE_VERSION_1, &signatureBlob, &errorBlob);
-            d3dDevice->GetHandle()->CreateRootSignature(0, signatureBlob->GetBufferPointer(),
-                signatureBlob->GetBufferSize(), IID_PPV_ARGS(&m_rootSignature));
+            HRESULT hrSerialize = D3D12SerializeRootSignature(&rsDesc, D3D_ROOT_SIGNATURE_VERSION_1, &signatureBlob, &errorBlob);
+            if (FAILED(hrSerialize))
+            {
+                if (errorBlob)
+                {
+                    fprintf(stderr, "D3D12: SerializeRootSignature failed: %.*s\n",
+                            static_cast<int>(errorBlob->GetBufferSize()),
+                            static_cast<const char*>(errorBlob->GetBufferPointer()));
+                }
+                throw std::runtime_error("D3D12ComputePipeline: D3D12SerializeRootSignature failed");
+            }
+            CACAO_D3D12_CHECK(d3dDevice->GetHandle()->CreateRootSignature(0, signatureBlob->GetBufferPointer(),
+                signatureBlob->GetBufferSize(), IID_PPV_ARGS(&m_rootSignature)));
         }
 
         D3D12_COMPUTE_PIPELINE_STATE_DESC psoDesc = {};
@@ -154,6 +174,6 @@ namespace Cacao
             psoDesc.CS = {blob.Data.data(), blob.Data.size()};
         }
 
-        d3dDevice->GetHandle()->CreateComputePipelineState(&psoDesc, IID_PPV_ARGS(&m_pipelineState));
+        CACAO_D3D12_CHECK(d3dDevice->GetHandle()->CreateComputePipelineState(&psoDesc, IID_PPV_ARGS(&m_pipelineState)));
     }
 }

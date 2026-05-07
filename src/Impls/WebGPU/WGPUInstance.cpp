@@ -3,6 +3,8 @@
 #include "Impls/WebGPU/WGPUQueue.h"
 #include "ShaderCompiler.h"
 #include <iostream>
+#include <thread>
+#include <chrono>
 
 namespace Cacao
 {
@@ -30,6 +32,9 @@ namespace Cacao
 
     std::vector<Ref<Adapter>> WGPUInstance::EnumerateAdapters()
     {
+        if (!m_instance)
+            return {};
+
         auto self = std::dynamic_pointer_cast<WGPUInstance>(shared_from_this());
 
         struct AdapterResult { ::WGPUAdapter adapter = nullptr; bool done = false; };
@@ -49,8 +54,16 @@ namespace Cacao
                 res->done = true;
             }, &result);
 
-        // Dawn processes callbacks synchronously on the main thread
-        if (!result.adapter)
+        // Dawn typically dispatches callbacks synchronously, but spin briefly
+        // in case the callback is deferred (web/emscripten).
+        const int kMaxSpins = 10000;
+        int spins = 0;
+        while (!result.done && spins++ < kMaxSpins)
+        {
+            std::this_thread::sleep_for(std::chrono::microseconds(100));
+        }
+
+        if (!result.done || !result.adapter)
             return {};
 
         return { std::make_shared<WGPUAdapter>(self, result.adapter) };

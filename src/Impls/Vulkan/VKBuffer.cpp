@@ -62,10 +62,15 @@ Cacao::VKBuffer::VKBuffer(const Ref<Device>& device, const VmaAllocator& allocat
             break;
         }
     }
-    vmaCreateBuffer(m_allocator, reinterpret_cast<VkBufferCreateInfo*>(&bufferInfo), &allocInfo,
-                    reinterpret_cast<VkBuffer*>(&m_buffer), &m_allocation,
-                    &m_allocationInfo);
-    if (!m_buffer)
+    if (info.Size == 0)
+    {
+        throw std::runtime_error("VKBuffer created with zero size");
+    }
+    VkResult vmaResult = vmaCreateBuffer(m_allocator,
+        reinterpret_cast<VkBufferCreateInfo*>(&bufferInfo), &allocInfo,
+        reinterpret_cast<VkBuffer*>(&m_buffer), &m_allocation,
+        &m_allocationInfo);
+    if (vmaResult != VK_SUCCESS || !m_buffer)
     {
         throw std::runtime_error("Failed to create Vulkan buffer");
     }
@@ -89,8 +94,11 @@ Cacao::BufferMemoryUsage Cacao::VKBuffer::GetMemoryUsage() const
 }
 void* Cacao::VKBuffer::Map()
 {
-    void* mapped;
-    vmaMapMemory(m_allocator, m_allocation, &mapped);
+    void* mapped = nullptr;
+    if (vmaMapMemory(m_allocator, m_allocation, &mapped) != VK_SUCCESS)
+    {
+        return nullptr;
+    }
     return mapped;
 }
 void Cacao::VKBuffer::Unmap()

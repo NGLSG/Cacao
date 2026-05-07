@@ -33,6 +33,7 @@ namespace Cacao
 
     Ref<Queue> GLDevice::GetQueue(QueueType, uint32_t)
     {
+        std::lock_guard lock(m_queueMutex);
         if (!m_queue)
             m_queue = GLQueue::Create(std::dynamic_pointer_cast<GLDevice>(shared_from_this()));
         return m_queue;

@@ -49,7 +49,7 @@ namespace Cacao
         heapDesc.NumDescriptors = 1;
         heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER;
         heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
-        d3dDevice->GetHandle()->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_stagingHeap));
+        CACAO_D3D12_CHECK(d3dDevice->GetHandle()->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&m_stagingHeap)));
         m_cpuHandle = m_stagingHeap->GetCPUDescriptorHandleForHeapStart();
         d3dDevice->GetHandle()->CreateSampler(&desc, m_cpuHandle);
     }

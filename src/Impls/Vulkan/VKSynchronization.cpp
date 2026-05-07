@@ -47,6 +47,8 @@ namespace Cacao
 
     void VKSynchronization::WaitForFrame(uint32_t frameIndex) const
     {
+        if (frameIndex >= m_maxFramesInFlight)
+            throw std::out_of_range("VKSynchronization::WaitForFrame: frameIndex out of range");
         if (m_vkDevice->GetHandle().waitForFences(1, &m_inFlightFences[frameIndex], VK_TRUE, UINT64_MAX) !=
             vk::Result::eSuccess)
         {
@@ -56,6 +58,8 @@ namespace Cacao
 
     void VKSynchronization::ResetFrameFence(uint32_t frameIndex) const
     {
+        if (frameIndex >= m_maxFramesInFlight)
+            throw std::out_of_range("VKSynchronization::ResetFrameFence: frameIndex out of range");
         if (m_vkDevice->GetHandle().resetFences(1, &m_inFlightFences[frameIndex]) != vk::Result::eSuccess)
         {
             throw std::runtime_error("Resetting fence failed");
@@ -65,14 +69,24 @@ namespace Cacao
     uint32_t VKSynchronization::AcquireNextImageIndex(const Ref<Swapchain>& swapchain, uint32_t frameIndex) const
     {
         if (!swapchain)
-        {
             throw std::runtime_error("AcquireNextImageIndex called with null swapchain");
-        }
-        return m_vkDevice->GetHandle().acquireNextImageKHR(
-            std::dynamic_pointer_cast<VKSwapchain>(swapchain)->GetVulkanSwapchain(),
+        if (frameIndex >= m_maxFramesInFlight)
+            throw std::out_of_range("VKSynchronization::AcquireNextImageIndex: frameIndex out of range");
+
+        auto vkSwapchain = std::dynamic_pointer_cast<VKSwapchain>(swapchain);
+        if (!vkSwapchain)
+            throw std::runtime_error("AcquireNextImageIndex called with non-Vulkan swapchain");
+
+        auto rv = m_vkDevice->GetHandle().acquireNextImageKHR(
+            vkSwapchain->GetVulkanSwapchain(),
             UINT64_MAX,
             m_imageAvailableSemaphores[frameIndex],
-            nullptr).value;
+            nullptr);
+        if (rv.result != vk::Result::eSuccess && rv.result != vk::Result::eSuboptimalKHR)
+        {
+            throw std::runtime_error("vkAcquireNextImageKHR failed: " + vk::to_string(rv.result));
+        }
+        return rv.value;
     }
 
     uint32_t VKSynchronization::GetMaxFramesInFlight() const

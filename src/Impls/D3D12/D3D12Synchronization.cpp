@@ -14,8 +14,10 @@ namespace Cacao
 
         for (uint32_t i = 0; i < maxFramesInFlight; i++)
         {
-            d3dDevice->GetHandle()->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_frameFences[i]));
+            CACAO_D3D12_CHECK(d3dDevice->GetHandle()->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_frameFences[i])));
             m_fenceEvents[i] = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+            if (!m_fenceEvents[i])
+                throw std::runtime_error("D3D12Synchronization: CreateEvent failed");
         }
     }
 
@@ -32,9 +34,11 @@ namespace Cacao
 
     void D3D12Synchronization::WaitForFrame(uint32_t frameIndex) const
     {
+        if (frameIndex >= m_maxFramesInFlight)
+            throw std::out_of_range("D3D12Synchronization::WaitForFrame: frameIndex out of range");
         if (m_frameFences[frameIndex]->GetCompletedValue() < m_fenceValues[frameIndex])
         {
-            m_frameFences[frameIndex]->SetEventOnCompletion(m_fenceValues[frameIndex], m_fenceEvents[frameIndex]);
+            CACAO_D3D12_CHECK(m_frameFences[frameIndex]->SetEventOnCompletion(m_fenceValues[frameIndex], m_fenceEvents[frameIndex]));
             WaitForSingleObject(m_fenceEvents[frameIndex], INFINITE);
         }
     }

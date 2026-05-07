@@ -13,8 +13,8 @@ namespace Cacao
     {
         if (type == CommandBufferType::Secondary)
         {
-            m_device->GetNativeDevice()->CreateDeferredContext(0,
-                reinterpret_cast<ID3D11DeviceContext**>(m_context.GetAddressOf()));
+            CACAO_D3D11_CHECK(m_device->GetNativeDevice()->CreateDeferredContext(0,
+                reinterpret_cast<ID3D11DeviceContext**>(m_context.GetAddressOf())));
             m_isDeferred = true;
         }
         else
@@ -149,8 +149,13 @@ namespace Cacao
         desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
 
         ComPtr<ID3D11Buffer> cb;
-        m_device->GetNativeDevice()->CreateBuffer(&desc, nullptr, &cb);
-        if (!cb) return;
+        HRESULT hr = m_device->GetNativeDevice()->CreateBuffer(&desc, nullptr, &cb);
+        if (FAILED(hr) || !cb)
+        {
+            fprintf(stderr, "D3D11: PushConstants CreateBuffer failed: 0x%08lX\n",
+                    static_cast<unsigned long>(hr));
+            return;
+        }
         m_context->UpdateSubresource(cb.Get(), 0, nullptr, data, 0, 0);
 
         constexpr UINT slot = 15;
@@ -203,8 +208,13 @@ namespace Cacao
         desc.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
 
         ComPtr<ID3D11Buffer> cb;
-        m_device->GetNativeDevice()->CreateBuffer(&desc, nullptr, &cb);
-        if (!cb) return;
+        HRESULT hr = m_device->GetNativeDevice()->CreateBuffer(&desc, nullptr, &cb);
+        if (FAILED(hr) || !cb)
+        {
+            fprintf(stderr, "D3D11: ComputePushConstants CreateBuffer failed: 0x%08lX\n",
+                    static_cast<unsigned long>(hr));
+            return;
+        }
         m_context->UpdateSubresource(cb.Get(), 0, nullptr, data, 0, 0);
         ID3D11Buffer* bufs[] = {cb.Get()};
         m_context->CSSetConstantBuffers(15, 1, bufs);

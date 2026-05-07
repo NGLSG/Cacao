@@ -7,9 +7,13 @@ namespace Cacao
         : m_device(std::move(device))
     {
         auto d3dDevice = std::dynamic_pointer_cast<D3D12Device>(m_device);
-        d3dDevice->GetHandle()->CreateFence(initialValue, D3D12_FENCE_FLAG_NONE,
-            IID_PPV_ARGS(&m_fence));
+        CACAO_D3D12_CHECK(d3dDevice->GetHandle()->CreateFence(initialValue, D3D12_FENCE_FLAG_NONE,
+            IID_PPV_ARGS(&m_fence)));
         m_event = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+        if (!m_event)
+        {
+            throw std::runtime_error("D3D12TimelineSemaphore: CreateEvent failed");
+        }
     }
 
     D3D12TimelineSemaphore::~D3D12TimelineSemaphore()
@@ -20,7 +24,7 @@ namespace Cacao
 
     void D3D12TimelineSemaphore::Signal(uint64_t value)
     {
-        m_fence->Signal(value);
+        CACAO_D3D12_CHECK(m_fence->Signal(value));
     }
 
     bool D3D12TimelineSemaphore::Wait(uint64_t value, uint64_t timeoutNs)
@@ -28,7 +32,9 @@ namespace Cacao
         if (m_fence->GetCompletedValue() >= value)
             return true;
 
-        m_fence->SetEventOnCompletion(value, m_event);
+        HRESULT hr = m_fence->SetEventOnCompletion(value, m_event);
+        if (FAILED(hr))
+            return false;
 
         DWORD timeoutMs = INFINITE;
         if (timeoutNs != UINT64_MAX)

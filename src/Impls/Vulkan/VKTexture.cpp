@@ -5,16 +5,25 @@
 #include "Impls/Vulkan/VKDevice.h"
 namespace Cacao
 {
-    VKTextureView::VKTextureView(const Ref<Texture>& texture, const TextureViewDesc& desc) :
+    VKTextureView::VKTextureView(const Ref<Texture>& texture, const TextureViewDesc& desc, bool keepTextureAlive) :
         m_desc(desc)
     {
         if (!texture)
         {
             throw std::runtime_error("VKTextureView created with null texture");
         }
-        m_texture = std::static_pointer_cast<VKTexture>(texture);
+        auto vkTexture = std::static_pointer_cast<VKTexture>(texture);
+        if (keepTextureAlive)
+            m_texture = vkTexture;
+        else
+            m_textureWeak = vkTexture;
+        m_device = std::static_pointer_cast<VKDevice>(vkTexture->m_device);
+        if (!m_device)
+        {
+            throw std::runtime_error("VKTextureView created with null device");
+        }
         vk::ImageViewCreateInfo viewInfo = {};
-        viewInfo.image = m_texture->GetHandle();
+        viewInfo.image = vkTexture->GetHandle();
         viewInfo.format = VKConverter::Convert(desc.FormatOverride);
         switch (desc.ViewType)
         {
@@ -42,33 +51,52 @@ namespace Cacao
         viewInfo.subresourceRange.levelCount = desc.MipLevelCount;
         viewInfo.subresourceRange.baseArrayLayer = desc.BaseArrayLayer;
         viewInfo.subresourceRange.layerCount = desc.ArrayLayerCount;
-        m_imageView = std::static_pointer_cast<VKDevice>(m_texture->m_device)->GetHandle().createImageView(viewInfo);
+        m_imageView = m_device->GetHandle().createImageView(viewInfo);
         if (!m_imageView)
         {
             throw std::runtime_error("Failed to create image view");
         }
     }
-    Ref<VKTextureView> VKTextureView::Create(const Ref<Texture>& texture, const TextureViewDesc& desc)
+    Ref<VKTextureView> VKTextureView::Create(const Ref<Texture>& texture, const TextureViewDesc& desc,
+                                             bool keepTextureAlive)
     {
-        return CreateRef<VKTextureView>(texture, desc);
+        return CreateRef<VKTextureView>(texture, desc, keepTextureAlive);
     }
     VKTextureView::VKTextureView(const Ref<Texture>& texture, const vk::ImageView& view,
-                                 TextureViewDesc desc) : m_desc(std::move(desc)), m_imageView(view)
+                                 TextureViewDesc desc, bool ownsImageView, bool keepTextureAlive)
+        : m_desc(std::move(desc)), m_imageView(view), m_ownsImageView(ownsImageView)
     {
         if (!texture)
         {
             throw std::runtime_error("VKTextureView created with null texture");
         }
-        m_texture = std::static_pointer_cast<VKTexture>(texture);
+        auto vkTexture = std::static_pointer_cast<VKTexture>(texture);
+        if (keepTextureAlive)
+            m_texture = vkTexture;
+        else
+            m_textureWeak = vkTexture;
+        if (vkTexture->m_device)
+            m_device = std::static_pointer_cast<VKDevice>(vkTexture->m_device);
     }
     Ref<VKTextureView> VKTextureView::Create(const Ref<Texture>& texture, const vk::ImageView& view,
-                                             const TextureViewDesc& desc)
+                                             const TextureViewDesc& desc, bool ownsImageView,
+                                             bool keepTextureAlive)
     {
-        return CreateRef<VKTextureView>(texture, view, desc);
+        return CreateRef<VKTextureView>(texture, view, desc, ownsImageView, keepTextureAlive);
+    }
+    VKTextureView::~VKTextureView()
+    {
+        if (m_ownsImageView && m_imageView && m_device)
+        {
+            m_device->GetHandle().destroyImageView(m_imageView);
+        }
+        m_imageView = nullptr;
     }
     Ref<Texture> VKTextureView::GetTexture() const
     {
-        return m_texture;
+        if (m_texture)
+            return m_texture;
+        return m_textureWeak.lock();
     }
     const TextureViewDesc& VKTextureView::GetDesc() const
     {
@@ -156,6 +184,7 @@ namespace Cacao
     }
     VKTexture::~VKTexture()
     {
+        m_view.reset();
         if (m_allocator && m_allocation && m_image)
         {
             vmaDestroyImage(m_allocator, m_image, m_allocation);
@@ -172,9 +201,13 @@ namespace Cacao
     }
     void VKTexture::CreateDefaultViewIfNeeded()
     {
+        (void)GetDefaultView();
+    }
+    Ref<CacaoTextureView> VKTexture::GetDefaultView()
+    {
         if (m_view)
         {
-            return;
+            return m_view;
         }
         TextureViewDesc viewDesc = {};
         viewDesc.ViewType = m_createInfo.Type;
@@ -188,15 +221,18 @@ namespace Cacao
         if (IsStencilFormat(m_createInfo.Format)) aspectFlags |= AspectMask::Stencil;
         if (!aspectFlags) aspectFlags = AspectMask::Color;
         viewDesc.Aspect = aspectFlags;
+        Ref<VKTextureView> created;
         if (m_imageView)
         {
-            m_view = VKTextureView::Create(shared_from_this(), m_imageView, viewDesc);
+            created = VKTextureView::Create(shared_from_this(), m_imageView, viewDesc, false, false);
             m_imageView = nullptr;
         }
         else
         {
-            m_view = VKTextureView::Create(shared_from_this(), viewDesc);
+            created = VKTextureView::Create(shared_from_this(), viewDesc, false);
         }
+        m_view = created;
+        return created;
     }
     uint32_t VKTexture::GetWidth() const { return m_createInfo.Width; }
     uint32_t VKTexture::GetHeight() const { return m_createInfo.Height; }

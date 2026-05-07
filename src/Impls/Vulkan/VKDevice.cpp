@@ -247,24 +247,19 @@ namespace Cacao
     ThreadCommandPoolData& VKDevice::GetThreadCommandPool()
     {
         std::thread::id thisThread = std::this_thread::get_id();
+        std::lock_guard<std::mutex> lock(m_commandPoolMutex);
+        auto it = m_threadCommandPools.find(thisThread);
+        if (it != m_threadCommandPools.end())
         {
-            std::lock_guard<std::mutex> lock(m_commandPoolMutex);
-            auto it = m_threadCommandPools.find(thisThread);
-            if (it != m_threadCommandPools.end())
-            {
-                return it->second;
-            }
+            return it->second;
         }
         vk::CommandPoolCreateInfo poolInfo = vk::CommandPoolCreateInfo()
                                              .setFlags(vk::CommandPoolCreateFlagBits::eResetCommandBuffer)
                                              .setQueueFamilyIndex(m_graphicsQueueFamilyIndex);
         ThreadCommandPoolData newPoolData;
         newPoolData.pool = m_Device.createCommandPool(poolInfo);
-        {
-            std::lock_guard<std::mutex> lock(m_commandPoolMutex);
-            auto [it, inserted] = m_threadCommandPools.emplace(thisThread, std::move(newPoolData));
-            return it->second;
-        }
+        auto [emplaced, inserted] = m_threadCommandPools.emplace(thisThread, std::move(newPoolData));
+        return emplaced->second;
     }
 
     Ref<CommandBufferEncoder> VKDevice::CreateCommandBufferEncoder(

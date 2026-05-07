@@ -93,7 +93,10 @@ namespace Cacao
             swapchainCreateInfo.imageColorSpace = vk::ColorSpaceKHR::eBt2020LinearEXT;
             break;
         case ColorSpace::BT2020_NONLINEAR:
-            swapchainCreateInfo.imageColorSpace = vk::ColorSpaceKHR::eHdr10St2084EXT; 
+            // Vulkan has no exact "Bt2020Nonlinear" enum. ST2084 (PQ) is the
+            // standard HDR10 transfer used with Bt2020 primaries; fall back
+            // to it as the closest match.
+            swapchainCreateInfo.imageColorSpace = vk::ColorSpaceKHR::eHdr10St2084EXT;
             break;
         case ColorSpace::PASS_THROUGH:
             swapchainCreateInfo.imageColorSpace = vk::ColorSpaceKHR::ePassThroughEXT;
@@ -263,6 +266,8 @@ namespace Cacao
     }
     Ref<Texture> VKSwapchain::GetBackBuffer(uint32_t index) const
     {
+        if (index >= m_images.size() || index >= m_imageViews.size())
+            throw std::out_of_range("VKSwapchain::GetBackBuffer: index out of range");
         TextureCreateInfo info{};
         info.Type = TextureType::Texture2D;
         info.Width = m_swapchainCreateInfo.Extent.width;

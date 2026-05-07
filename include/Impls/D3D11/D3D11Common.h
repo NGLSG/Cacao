@@ -8,11 +8,25 @@
 #include <d3d11_4.h>
 #include <dxgi1_6.h>
 #include <wrl/client.h>
+#include <cstdio>
+#include <stdexcept>
 
 using Microsoft::WRL::ComPtr;
 
 #include <Core.h>
 #include <Buffer.h>
+
+#define CACAO_D3D11_CHECK(expr) \
+    do { \
+        HRESULT _cacao_hr = (expr); \
+        if (FAILED(_cacao_hr)) { \
+            char _cacao_buf[160]; \
+            std::snprintf(_cacao_buf, sizeof(_cacao_buf), \
+                "D3D11 call failed (0x%08lX) at %s:%d: %s", \
+                static_cast<unsigned long>(_cacao_hr), __FILE__, __LINE__, #expr); \
+            throw std::runtime_error(_cacao_buf); \
+        } \
+    } while (0)
 
 namespace Cacao
 {

@@ -32,6 +32,8 @@ namespace Cacao
     void VKQueue::Submit(const Ref<CommandBufferEncoder>& cmd, const Ref<Synchronization>& sync,
                          uint32_t frameIndex)
     {
+        if (!cmd) throw std::runtime_error("VKQueue::Submit: null command buffer");
+        if (!sync) throw std::runtime_error("VKQueue::Submit: null synchronization");
         auto* vkCmd = static_cast<VKCommandBufferEncoder*>(cmd.get());
         auto* vkSync = static_cast<VKSynchronization*>(sync.get());
         vk::Semaphore waitSem = vkSync->GetImageSemaphore(frameIndex);
@@ -60,11 +62,13 @@ namespace Cacao
                          uint32_t frameIndex)
     {
         if (cmds.empty()) return;
+        if (!sync) throw std::runtime_error("VKQueue::Submit: null synchronization");
         auto* vkSync = static_cast<VKSynchronization*>(sync.get());
         std::vector<vk::CommandBuffer> cmdHandles;
         cmdHandles.reserve(cmds.size());
         for (const auto& cmd : cmds)
         {
+            if (!cmd) throw std::runtime_error("VKQueue::Submit: null command buffer in batch");
             cmdHandles.push_back(static_cast<VKCommandBufferEncoder*>(cmd.get())->GetHandle());
         }
         vk::Semaphore waitSem = vkSync->GetImageSemaphore(frameIndex);
@@ -90,6 +94,7 @@ namespace Cacao
     }
     void VKQueue::Submit(const Ref<CommandBufferEncoder>& cmd)
     {
+        if (!cmd) throw std::runtime_error("VKQueue::Submit: null command buffer");
         vk::CommandBuffer cmdHandle = static_cast<VKCommandBufferEncoder*>(cmd.get())->GetHandle();
         vk::SubmitInfo submitInfo = vk::SubmitInfo()
                                     .setCommandBufferCount(1)

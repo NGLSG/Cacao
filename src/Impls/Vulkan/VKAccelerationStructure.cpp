@@ -22,6 +22,13 @@ namespace Cacao
 
         if (info.Type == AccelerationStructureType::BottomLevel) {
             for (auto& g : info.Geometries) {
+                if (!g.VertexBuffer)
+                    throw std::runtime_error("VKAccelerationStructure: BLAS geometry has null VertexBuffer");
+                if (g.VertexCount == 0)
+                    throw std::runtime_error("VKAccelerationStructure: BLAS geometry has zero VertexCount");
+                if (g.VertexStride == 0)
+                    throw std::runtime_error("VKAccelerationStructure: BLAS geometry has zero VertexStride");
+
                 VkAccelerationStructureGeometryKHR geom = {};
                 geom.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
                 geom.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
@@ -47,7 +54,9 @@ namespace Cacao
                 geometries.push_back(geom);
 
                 VkAccelerationStructureBuildRangeInfoKHR range = {};
-                range.primitiveCount = g.IndexCount > 0 ? g.IndexCount / 3 : g.VertexCount / 3;
+                range.primitiveCount = g.IndexBuffer && g.IndexCount > 0
+                    ? g.IndexCount / 3
+                    : g.VertexCount / 3;
                 ranges.push_back(range);
                 maxPrimCounts.push_back(range.primitiveCount);
             }
@@ -94,11 +103,13 @@ namespace Cacao
         bufCI.size = sizeInfo.accelerationStructureSize;
 
         VmaAllocationCreateInfo allocCI = {}; allocCI.usage = VMA_MEMORY_USAGE_GPU_ONLY;
-        vmaCreateBuffer(allocator, &bufCI, &allocCI, &m_resultBuffer, &m_resultAllocation, nullptr);
+        if (vmaCreateBuffer(allocator, &bufCI, &allocCI, &m_resultBuffer, &m_resultAllocation, nullptr) != VK_SUCCESS)
+            throw std::runtime_error("VKAccelerationStructure: failed to create result buffer");
 
         bufCI.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
         bufCI.size = m_scratchSize;
-        vmaCreateBuffer(allocator, &bufCI, &allocCI, &m_scratchBuffer, &m_scratchAllocation, nullptr);
+        if (vmaCreateBuffer(allocator, &bufCI, &allocCI, &m_scratchBuffer, &m_scratchAllocation, nullptr) != VK_SUCCESS)
+            throw std::runtime_error("VKAccelerationStructure: failed to create scratch buffer");
 
         VkAccelerationStructureCreateInfoKHR asCI = {};
         asCI.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_CREATE_INFO_KHR;
@@ -108,8 +119,11 @@ namespace Cacao
 
         auto vkCreateAS = reinterpret_cast<PFN_vkCreateAccelerationStructureKHR>(
             dev.getProcAddr("vkCreateAccelerationStructureKHR"));
-        if (vkCreateAS)
-            vkCreateAS(static_cast<VkDevice>(dev), &asCI, nullptr, &m_accelStructure);
+        if (!vkCreateAS)
+            throw std::runtime_error("VKAccelerationStructure: vkCreateAccelerationStructureKHR not available");
+        VkResult asResult = vkCreateAS(static_cast<VkDevice>(dev), &asCI, nullptr, &m_accelStructure);
+        if (asResult != VK_SUCCESS)
+            throw std::runtime_error("VKAccelerationStructure: vkCreateAccelerationStructureKHR failed");
 
         m_geometries = geometries;
         m_ranges = ranges;
@@ -123,10 +137,12 @@ namespace Cacao
                             | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
             VmaAllocationCreateInfo instAllocCI = {};
             instAllocCI.usage = VMA_MEMORY_USAGE_CPU_TO_GPU;
-            vmaCreateBuffer(allocator, &instBufCI, &instAllocCI, &m_instanceBuffer, &m_instanceAllocation, nullptr);
+            if (vmaCreateBuffer(allocator, &instBufCI, &instAllocCI, &m_instanceBuffer, &m_instanceAllocation, nullptr) != VK_SUCCESS)
+                throw std::runtime_error("VKAccelerationStructure: failed to create instance buffer");
 
             VkAccelerationStructureInstanceKHR* dst = nullptr;
-            vmaMapMemory(allocator, m_instanceAllocation, reinterpret_cast<void**>(&dst));
+            if (vmaMapMemory(allocator, m_instanceAllocation, reinterpret_cast<void**>(&dst)) != VK_SUCCESS || !dst)
+                throw std::runtime_error("VKAccelerationStructure: failed to map instance buffer");
             for (size_t i = 0; i < info.Instances.size(); i++) {
                 auto& src = info.Instances[i];
                 memcpy(&dst[i].transform, src.Transform, sizeof(VkTransformMatrixKHR));

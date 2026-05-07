@@ -79,12 +79,12 @@ namespace Cacao
 
         rd.Width = m_resultSize;
         rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
-        dev5->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd,
-            D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, nullptr, IID_PPV_ARGS(&m_resultBuffer));
+        CACAO_D3D12_CHECK(dev5->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd,
+            D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE, nullptr, IID_PPV_ARGS(&m_resultBuffer)));
 
         rd.Width = m_scratchSize;
-        dev5->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd,
-            D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&m_scratchBuffer));
+        CACAO_D3D12_CHECK(dev5->CreateCommittedResource(&hp, D3D12_HEAP_FLAG_NONE, &rd,
+            D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&m_scratchBuffer)));
 
         if (info.Type == AccelerationStructureType::TopLevel && !info.Instances.empty()) {
             static_assert(sizeof(D3D12_RAYTRACING_INSTANCE_DESC) == 64);
@@ -93,11 +93,11 @@ namespace Cacao
             D3D12_HEAP_PROPERTIES uhp = {}; uhp.Type = D3D12_HEAP_TYPE_UPLOAD;
             rd.Width = instSize;
             rd.Flags = D3D12_RESOURCE_FLAG_NONE;
-            dev5->CreateCommittedResource(&uhp, D3D12_HEAP_FLAG_NONE, &rd,
-                D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&m_instanceBuffer));
+            CACAO_D3D12_CHECK(dev5->CreateCommittedResource(&uhp, D3D12_HEAP_FLAG_NONE, &rd,
+                D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&m_instanceBuffer)));
 
             D3D12_RAYTRACING_INSTANCE_DESC* dst = nullptr;
-            m_instanceBuffer->Map(0, nullptr, reinterpret_cast<void**>(&dst));
+            CACAO_D3D12_CHECK(m_instanceBuffer->Map(0, nullptr, reinterpret_cast<void**>(&dst)));
             for (size_t i = 0; i < info.Instances.size(); i++) {
                 auto& src = info.Instances[i];
                 memcpy(dst[i].Transform, src.Transform, sizeof(src.Transform));

@@ -22,7 +22,7 @@ namespace Cacao
         D3D12_QUERY_HEAP_DESC heapDesc = {};
         heapDesc.Type = ToD3D12QueryHeapType(info.Type);
         heapDesc.Count = info.Count;
-        d3dDevice->GetHandle()->CreateQueryHeap(&heapDesc, IID_PPV_ARGS(&m_queryHeap));
+        CACAO_D3D12_CHECK(d3dDevice->GetHandle()->CreateQueryHeap(&heapDesc, IID_PPV_ARGS(&m_queryHeap)));
 
         D3D12_RESOURCE_DESC bufDesc = {};
         bufDesc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
@@ -37,9 +37,9 @@ namespace Cacao
         D3D12MA::ALLOCATION_DESC allocDesc = {};
         allocDesc.HeapType = D3D12_HEAP_TYPE_READBACK;
 
-        d3dDevice->GetAllocator()->CreateResource(
+        CACAO_D3D12_CHECK(d3dDevice->GetAllocator()->CreateResource(
             &allocDesc, &bufDesc, D3D12_RESOURCE_STATE_COPY_DEST,
-            nullptr, &m_readbackAllocation, IID_PPV_ARGS(&m_readbackBuffer));
+            nullptr, &m_readbackAllocation, IID_PPV_ARGS(&m_readbackBuffer)));
     }
 
     void D3D12QueryPool::Reset(uint32_t firstQuery, uint32_t count)

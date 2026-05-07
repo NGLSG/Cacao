@@ -32,16 +32,40 @@ namespace Cacao
         if (hwnd)
         {
             ComPtr<IDXGIDevice> dxgiDevice;
-            m_device->GetNativeDevice()->QueryInterface(IID_PPV_ARGS(&dxgiDevice));
+            HRESULT hr = m_device->GetNativeDevice()->QueryInterface(IID_PPV_ARGS(&dxgiDevice));
+            if (FAILED(hr))
+            {
+                fprintf(stderr, "D3D11Swapchain: QueryInterface(IDXGIDevice) failed: 0x%08lX\n",
+                        static_cast<unsigned long>(hr));
+                return;
+            }
             ComPtr<IDXGIAdapter> dxgiAdapter;
-            dxgiDevice->GetAdapter(&dxgiAdapter);
+            hr = dxgiDevice->GetAdapter(&dxgiAdapter);
+            if (FAILED(hr))
+            {
+                fprintf(stderr, "D3D11Swapchain: dxgiDevice->GetAdapter failed: 0x%08lX\n",
+                        static_cast<unsigned long>(hr));
+                return;
+            }
             ComPtr<IDXGIFactory2> factory;
-            dxgiAdapter->GetParent(IID_PPV_ARGS(&factory));
+            hr = dxgiAdapter->GetParent(IID_PPV_ARGS(&factory));
+            if (FAILED(hr))
+            {
+                fprintf(stderr, "D3D11Swapchain: dxgiAdapter->GetParent failed: 0x%08lX\n",
+                        static_cast<unsigned long>(hr));
+                return;
+            }
 
-            factory->CreateSwapChainForHwnd(
+            hr = factory->CreateSwapChainForHwnd(
                 m_device->GetNativeDevice(),
                 hwnd, &desc, nullptr, nullptr,
                 &m_swapchain);
+            if (FAILED(hr))
+            {
+                fprintf(stderr, "D3D11Swapchain: CreateSwapChainForHwnd failed: 0x%08lX\n",
+                        static_cast<unsigned long>(hr));
+                m_swapchain.Reset();
+            }
         }
 
         if (m_swapchain) CreateBackBuffers();
@@ -50,7 +74,7 @@ namespace Cacao
     void D3D11Swapchain::CreateBackBuffers()
     {
         ComPtr<ID3D11Texture2D> backBuffer;
-        m_swapchain->GetBuffer(0, IID_PPV_ARGS(&backBuffer));
+        CACAO_D3D11_CHECK(m_swapchain->GetBuffer(0, IID_PPV_ARGS(&backBuffer)));
         if (backBuffer)
         {
             auto tex = CreateRef<D3D11Texture>(m_device, backBuffer, m_format);

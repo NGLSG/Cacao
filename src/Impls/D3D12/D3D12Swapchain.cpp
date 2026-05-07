@@ -36,11 +36,20 @@ namespace Cacao
         if (hwnd && queue)
         {
             ComPtr<IDXGISwapChain1> swapchain1;
-            d3dInstance->GetFactory()->CreateSwapChainForHwnd(
+            HRESULT hr = d3dInstance->GetFactory()->CreateSwapChainForHwnd(
                 queue->GetHandle(), hwnd,
                 &swapchainDesc, nullptr, nullptr, &swapchain1);
-            if (swapchain1)
-                swapchain1.As(&m_swapchain);
+            if (FAILED(hr))
+            {
+                fprintf(stderr, "D3D12: CreateSwapChainForHwnd failed (0x%08lX)\n",
+                        static_cast<unsigned long>(hr));
+            }
+            else if (swapchain1)
+            {
+                hr = swapchain1.As(&m_swapchain);
+                if (FAILED(hr))
+                    m_swapchain.Reset();
+            }
         }
 
         if (m_swapchain)
@@ -53,12 +62,12 @@ namespace Cacao
     {
         m_backBuffers.clear();
         DXGI_SWAP_CHAIN_DESC1 desc;
-        m_swapchain->GetDesc1(&desc);
+        CACAO_D3D12_CHECK(m_swapchain->GetDesc1(&desc));
 
         for (uint32_t i = 0; i < desc.BufferCount; i++)
         {
             ComPtr<ID3D12Resource> backBuffer;
-            m_swapchain->GetBuffer(i, IID_PPV_ARGS(&backBuffer));
+            CACAO_D3D12_CHECK(m_swapchain->GetBuffer(i, IID_PPV_ARGS(&backBuffer)));
 
             TextureCreateInfo texInfo = {};
             texInfo.Width = desc.Width;
@@ -138,8 +147,8 @@ namespace Cacao
         if (m_swapchain)
         {
             DXGI_SWAP_CHAIN_DESC1 desc;
-            m_swapchain->GetDesc1(&desc);
-            return {desc.Width, desc.Height};
+            if (SUCCEEDED(m_swapchain->GetDesc1(&desc)))
+                return {desc.Width, desc.Height};
         }
         return m_createInfo.Extent;
     }

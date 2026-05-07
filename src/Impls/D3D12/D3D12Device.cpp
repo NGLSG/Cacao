@@ -26,9 +26,11 @@ namespace Cacao
     {
         auto d3dAdapter = std::dynamic_pointer_cast<D3D12Adapter>(adapter);
 
+#if defined(_DEBUG) || defined(CACAO_ENABLE_GPU_VALIDATION)
         ComPtr<ID3D12Debug> debugController;
         if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debugController))))
             debugController->EnableDebugLayer();
+#endif
 
         HRESULT hr = D3D12CreateDevice(d3dAdapter->GetHandle(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&m_device));
         if (FAILED(hr))
@@ -50,7 +52,7 @@ namespace Cacao
         allocatorDesc.pDevice = m_device.Get();
         allocatorDesc.pAdapter = d3dAdapter->GetHandle();
         allocatorDesc.Flags = static_cast<D3D12MA::ALLOCATOR_FLAGS>(D3D12MA_RECOMMENDED_ALLOCATOR_FLAGS);
-        D3D12MA::CreateAllocator(&allocatorDesc, &m_allocator);
+        CACAO_D3D12_CHECK(D3D12MA::CreateAllocator(&allocatorDesc, &m_allocator));
 
         CreateDescriptorHeaps();
         InitPipelineLibrary();
@@ -88,7 +90,11 @@ namespace Cacao
                 if (SUCCEEDED(hr)) return;
             }
         }
-        m_device->CreatePipelineLibrary(nullptr, 0, IID_PPV_ARGS(&m_pipelineLibrary));
+        HRESULT hr = m_device->CreatePipelineLibrary(nullptr, 0, IID_PPV_ARGS(&m_pipelineLibrary));
+        if (FAILED(hr))
+        {
+            m_pipelineLibrary.Reset();
+        }
     }
 
     void D3D12Device::SavePipelineLibrary()
@@ -108,7 +114,7 @@ namespace Cacao
     {
         if (!m_pipelineLibrary || !pso) return;
         std::lock_guard lock(m_psoLibMutex);
-        m_pipelineLibrary->StorePipeline(name, pso);
+        (void)m_pipelineLibrary->StorePipeline(name, pso);
     }
 
     Ref<D3D12Device> D3D12Device::Create(const Ref<Adapter>& adapter, const DeviceCreateInfo& createInfo)
@@ -130,7 +136,7 @@ namespace Cacao
             desc.NumDescriptors = count;
             desc.Type = type;
             desc.Flags = shaderVisible ? D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE : D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
-            m_device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&heap));
+            CACAO_D3D12_CHECK(m_device->CreateDescriptorHeap(&desc, IID_PPV_ARGS(&heap)));
         };
 
         createHeap(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 256, false, m_rtvHeap);
@@ -157,11 +163,12 @@ namespace Cacao
         {
             auto alloc = std::move(m_freeAllocators.back());
             m_freeAllocators.pop_back();
-            alloc->Reset();
+            CACAO_D3D12_CHECK(alloc->Reset());
             return alloc;
         }
         ComPtr<ID3D12CommandAllocator> alloc;
-        m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc));
+        CACAO_D3D12_CHECK(m_device->CreateCommandAllocator(
+            D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&alloc)));
         return alloc;
     }
 
@@ -179,9 +186,9 @@ namespace Cacao
         if (it == m_threadCommandData.end())
         {
             ThreadCommandData data;
-            m_device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&data.allocator));
-            m_threadCommandData[id] = std::move(data);
-            return m_threadCommandData[id];
+            CACAO_D3D12_CHECK(m_device->CreateCommandAllocator(
+                D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&data.allocator)));
+            it = m_threadCommandData.emplace(id, std::move(data)).first;
         }
         return it->second;
     }
@@ -189,6 +196,7 @@ namespace Cacao
     Ref<Queue> D3D12Device::GetQueue(QueueType type, uint32_t index)
     {
         uint64_t key = (static_cast<uint64_t>(type) << 32) | index;
+        std::lock_guard lock(m_queueCacheMutex);
         auto it = m_queueCache.find(key);
         if (it != m_queueCache.end())
             return it->second;

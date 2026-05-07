@@ -14,9 +14,11 @@ namespace Cacao
         desc.Type = ToD3D12CommandListType(type);
         desc.Priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL;
         desc.Flags = D3D12_COMMAND_QUEUE_FLAG_NONE;
-        d3dDevice->GetHandle()->CreateCommandQueue(&desc, IID_PPV_ARGS(&m_queue));
-        d3dDevice->GetHandle()->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence));
+        CACAO_D3D12_CHECK(d3dDevice->GetHandle()->CreateCommandQueue(&desc, IID_PPV_ARGS(&m_queue)));
+        CACAO_D3D12_CHECK(d3dDevice->GetHandle()->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_fence)));
         m_fenceEvent = CreateEvent(nullptr, FALSE, FALSE, nullptr);
+        if (!m_fenceEvent)
+            throw std::runtime_error("D3D12Queue: CreateEvent failed");
     }
 
     D3D12Queue::~D3D12Queue()
@@ -35,7 +37,7 @@ namespace Cacao
         {
             auto d3dSync = std::dynamic_pointer_cast<D3D12Synchronization>(sync);
             d3dSync->IncrementFenceValue(frameIndex);
-            m_queue->Signal(d3dSync->GetFence(frameIndex), d3dSync->GetFenceValue(frameIndex));
+            CACAO_D3D12_CHECK(m_queue->Signal(d3dSync->GetFence(frameIndex), d3dSync->GetFenceValue(frameIndex)));
         }
     }
 
@@ -56,7 +58,7 @@ namespace Cacao
         {
             auto d3dSync = std::dynamic_pointer_cast<D3D12Synchronization>(sync);
             d3dSync->IncrementFenceValue(frameIndex);
-            m_queue->Signal(d3dSync->GetFence(frameIndex), d3dSync->GetFenceValue(frameIndex));
+            CACAO_D3D12_CHECK(m_queue->Signal(d3dSync->GetFence(frameIndex), d3dSync->GetFenceValue(frameIndex)));
         }
     }
 
@@ -76,7 +78,7 @@ namespace Cacao
     uint64_t D3D12Queue::Signal()
     {
         m_fenceValue++;
-        m_queue->Signal(m_fence.Get(), m_fenceValue);
+        CACAO_D3D12_CHECK(m_queue->Signal(m_fence.Get(), m_fenceValue));
         return m_fenceValue;
     }
 
@@ -84,7 +86,7 @@ namespace Cacao
     {
         if (m_fence->GetCompletedValue() < value)
         {
-            m_fence->SetEventOnCompletion(value, m_fenceEvent);
+            CACAO_D3D12_CHECK(m_fence->SetEventOnCompletion(value, m_fenceEvent));
             WaitForSingleObject(m_fenceEvent, INFINITE);
         }
     }

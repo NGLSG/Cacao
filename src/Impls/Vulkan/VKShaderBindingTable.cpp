@@ -35,11 +35,18 @@ namespace Cacao
         m_entrySize = AlignUp(handleSize, handleAlignment);
         uint32_t totalGroups = rayGenCount + missCount + hitGroupCount + callableCount;
 
+        if (totalGroups == 0)
+            throw std::runtime_error("VKShaderBindingTable: totalGroups is zero");
+
         std::vector<uint8_t> handles(totalGroups * handleSize);
         auto vkGetHandles = reinterpret_cast<PFN_vkGetRayTracingShaderGroupHandlesKHR>(
             dev.getProcAddr("vkGetRayTracingShaderGroupHandlesKHR"));
-        if (vkGetHandles)
-            vkGetHandles(static_cast<VkDevice>(dev), rtPipeline, 0, totalGroups, handles.size(), handles.data());
+        if (!vkGetHandles)
+            throw std::runtime_error("VKShaderBindingTable: vkGetRayTracingShaderGroupHandlesKHR not available");
+        VkResult handlesResult = vkGetHandles(static_cast<VkDevice>(dev), rtPipeline, 0, totalGroups,
+            handles.size(), handles.data());
+        if (handlesResult != VK_SUCCESS)
+            throw std::runtime_error("VKShaderBindingTable: vkGetRayTracingShaderGroupHandlesKHR failed");
 
         m_rayGenOffset = 0;
         m_missOffset = AlignUp(rayGenCount * m_entrySize, baseAlignment);
@@ -48,6 +55,8 @@ namespace Cacao
 
         uint64_t totalSize = m_callableOffset + callableCount * m_entrySize;
         if (totalSize == 0) totalSize = m_hitGroupOffset + hitGroupCount * m_entrySize;
+        if (totalSize == 0)
+            throw std::runtime_error("VKShaderBindingTable: zero total SBT size");
 
         m_buffer = device->CreateBuffer(
             BufferBuilder()
@@ -55,8 +64,12 @@ namespace Cacao
             .SetUsage(BufferUsageFlags::StorageBuffer | BufferUsageFlags::TransferSrc)
             .SetMemoryUsage(BufferMemoryUsage::CpuToGpu)
             .Build());
+        if (!m_buffer)
+            throw std::runtime_error("VKShaderBindingTable: failed to create SBT buffer");
 
         uint8_t* data = static_cast<uint8_t*>(m_buffer->Map());
+        if (!data)
+            throw std::runtime_error("VKShaderBindingTable: failed to map SBT buffer");
         memset(data, 0, totalSize);
 
         uint32_t groupIdx = 0;

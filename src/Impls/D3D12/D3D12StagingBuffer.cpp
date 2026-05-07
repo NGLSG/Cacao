@@ -22,12 +22,12 @@ namespace Cacao
         D3D12MA::ALLOCATION_DESC allocDesc = {};
         allocDesc.HeapType = D3D12_HEAP_TYPE_UPLOAD;
 
-        d3dDevice->GetAllocator()->CreateResource(
+        CACAO_D3D12_CHECK(d3dDevice->GetAllocator()->CreateResource(
             &allocDesc, &desc, D3D12_RESOURCE_STATE_GENERIC_READ,
-            nullptr, &m_allocation, IID_PPV_ARGS(&m_uploadBuffer));
+            nullptr, &m_allocation, IID_PPV_ARGS(&m_uploadBuffer)));
 
         D3D12_RANGE readRange = {0, 0};
-        m_uploadBuffer->Map(0, &readRange, &m_mappedData);
+        CACAO_D3D12_CHECK(m_uploadBuffer->Map(0, &readRange, &m_mappedData));
     }
 
     D3D12StagingBufferPool::~D3D12StagingBufferPool()
