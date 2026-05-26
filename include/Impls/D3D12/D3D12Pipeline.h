@@ -14,11 +14,13 @@ namespace Cacao
         Ref<PipelineLayout> m_layout;
         D3D12_PRIMITIVE_TOPOLOGY m_topology = D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
         std::vector<VertexInputBinding> m_vertexBindings;
+        uint32_t m_stencilReference = 0;
 
         friend class D3D12CommandBufferEncoder;
         ID3D12PipelineState* GetHandle() const { return m_pipelineState.Get(); }
         ID3D12RootSignature* GetRootSignature() const { return m_rootSignature.Get(); }
         D3D12_PRIMITIVE_TOPOLOGY GetTopology() const { return m_topology; }
+        uint32_t GetStencilReference() const { return m_stencilReference; }
         uint32_t GetVertexStride(uint32_t binding) const {
             for (auto& b : m_vertexBindings)
                 if (b.Binding == binding) return b.Stride;

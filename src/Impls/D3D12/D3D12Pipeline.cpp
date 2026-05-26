@@ -8,6 +8,48 @@ namespace { std::atomic<uint64_t> g_psoCounter{0}; }
 
 namespace Cacao
 {
+    static D3D12_COMPARISON_FUNC ToD3D12CompareFunc(CompareOp op)
+    {
+        switch (op)
+        {
+        case CompareOp::Never:          return D3D12_COMPARISON_FUNC_NEVER;
+        case CompareOp::Less:           return D3D12_COMPARISON_FUNC_LESS;
+        case CompareOp::Equal:          return D3D12_COMPARISON_FUNC_EQUAL;
+        case CompareOp::LessOrEqual:    return D3D12_COMPARISON_FUNC_LESS_EQUAL;
+        case CompareOp::Greater:        return D3D12_COMPARISON_FUNC_GREATER;
+        case CompareOp::NotEqual:       return D3D12_COMPARISON_FUNC_NOT_EQUAL;
+        case CompareOp::GreaterOrEqual: return D3D12_COMPARISON_FUNC_GREATER_EQUAL;
+        case CompareOp::Always:         return D3D12_COMPARISON_FUNC_ALWAYS;
+        default:                        return D3D12_COMPARISON_FUNC_LESS;
+        }
+    }
+
+    static D3D12_STENCIL_OP ToD3D12StencilOp(StencilOp op)
+    {
+        switch (op)
+        {
+        case StencilOp::Keep:              return D3D12_STENCIL_OP_KEEP;
+        case StencilOp::Zero:              return D3D12_STENCIL_OP_ZERO;
+        case StencilOp::Replace:           return D3D12_STENCIL_OP_REPLACE;
+        case StencilOp::IncrementAndClamp: return D3D12_STENCIL_OP_INCR_SAT;
+        case StencilOp::DecrementAndClamp: return D3D12_STENCIL_OP_DECR_SAT;
+        case StencilOp::Invert:            return D3D12_STENCIL_OP_INVERT;
+        case StencilOp::IncrementWrap:     return D3D12_STENCIL_OP_INCR;
+        case StencilOp::DecrementWrap:     return D3D12_STENCIL_OP_DECR;
+        default:                           return D3D12_STENCIL_OP_KEEP;
+        }
+    }
+
+    static D3D12_DEPTH_STENCILOP_DESC ToD3D12StencilFace(const StencilOpState& state)
+    {
+        D3D12_DEPTH_STENCILOP_DESC out{};
+        out.StencilFailOp = ToD3D12StencilOp(state.FailOp);
+        out.StencilDepthFailOp = ToD3D12StencilOp(state.DepthFailOp);
+        out.StencilPassOp = ToD3D12StencilOp(state.PassOp);
+        out.StencilFunc = ToD3D12CompareFunc(state.CompareOp);
+        return out;
+    }
+
     D3D12GraphicsPipeline::D3D12GraphicsPipeline(const Ref<Device>& device,
                                                   const GraphicsPipelineCreateInfo& info)
         : m_device(device), m_layout(info.Layout), m_vertexBindings(info.VertexBindings)
@@ -86,7 +128,13 @@ namespace Cacao
         psoDesc.DepthStencilState.DepthEnable = info.DepthStencil.DepthTestEnable ? TRUE : FALSE;
         psoDesc.DepthStencilState.DepthWriteMask = info.DepthStencil.DepthWriteEnable
             ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
-        psoDesc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS;
+        psoDesc.DepthStencilState.DepthFunc = ToD3D12CompareFunc(info.DepthStencil.DepthCompareOp);
+        psoDesc.DepthStencilState.StencilEnable = info.DepthStencil.StencilTestEnable ? TRUE : FALSE;
+        psoDesc.DepthStencilState.StencilReadMask = static_cast<UINT8>(info.DepthStencil.StencilReadMask);
+        psoDesc.DepthStencilState.StencilWriteMask = static_cast<UINT8>(info.DepthStencil.StencilWriteMask);
+        psoDesc.DepthStencilState.FrontFace = ToD3D12StencilFace(info.DepthStencil.Front);
+        psoDesc.DepthStencilState.BackFace = ToD3D12StencilFace(info.DepthStencil.Back);
+        m_stencilReference = info.DepthStencil.Front.Reference;
 
         // Blend
         psoDesc.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;

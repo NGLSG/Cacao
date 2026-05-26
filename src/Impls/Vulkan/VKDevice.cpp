@@ -10,6 +10,7 @@
 #include "Impls/Vulkan/VKInstance.h"
 #include "Impls/Vulkan/VKPipeline.h"
 #include "Impls/Vulkan/VKPipelineLayout.h"
+#include "Impls/Vulkan/VKQueryPool.h"
 #include "Impls/Vulkan/VKQueue.h"
 #include "Impls/Vulkan/VKSampler.h"
 #include "Impls/Vulkan/VKShaderModule.h"
@@ -17,6 +18,7 @@
 #include "Impls/Vulkan/VKSwapchain.h"
 #include "Impls/Vulkan/VKSynchronization.h"
 #include "Impls/Vulkan/VKTexture.h"
+#include "Impls/Vulkan/VKTimelineSemaphore.h"
 #include "Impls/Vulkan/VKAccelerationStructure.h"
 #include "Impls/Vulkan/VKRayTracingPipeline.h"
 #include "Impls/Vulkan/VKShaderBindingTable.h"
@@ -60,6 +62,7 @@ namespace Cacao
         vk::PhysicalDeviceVulkan11Features features11{};
         features11.shaderDrawParameters = VK_TRUE;
         vk::PhysicalDeviceVulkan12Features features12{};
+        features12.timelineSemaphore = VK_TRUE;
         vk::PhysicalDeviceVulkan13Features features13{};
         features13.dynamicRendering = VK_TRUE;
         vk::PhysicalDeviceMeshShaderFeaturesEXT meshFeatures{};
@@ -394,6 +397,16 @@ namespace Cacao
     Ref<Synchronization> VKDevice::CreateSynchronization(uint32_t maxFramesInFlight)
     {
         return VKSynchronization::Create(shared_from_this(), maxFramesInFlight);
+    }
+
+    Ref<QueryPool> VKDevice::CreateQueryPool(const QueryPoolCreateInfo& info)
+    {
+        return std::make_shared<VKQueryPool>(std::static_pointer_cast<VKDevice>(shared_from_this()), info);
+    }
+
+    Ref<TimelineSemaphore> VKDevice::CreateTimelineSemaphore(uint64_t initialValue)
+    {
+        return std::make_shared<VKTimelineSemaphore>(std::static_pointer_cast<VKDevice>(shared_from_this()), initialValue);
     }
 
     Ref<AccelerationStructure> VKDevice::CreateAccelerationStructure(const AccelerationStructureCreateInfo& info)

@@ -119,13 +119,19 @@ namespace Cacao
         {
             m_state.stencilTestEnabled = true;
             m_state.stencilFrontFunc = CompareOpToGL(info.DepthStencil.Front.CompareOp);
+            m_state.stencilFrontRef = static_cast<GLint>(info.DepthStencil.Front.Reference);
             m_state.stencilFrontFailOp = StencilOpToGL(info.DepthStencil.Front.FailOp);
             m_state.stencilFrontDepthFailOp = StencilOpToGL(info.DepthStencil.Front.DepthFailOp);
             m_state.stencilFrontPassOp = StencilOpToGL(info.DepthStencil.Front.PassOp);
             m_state.stencilBackFunc = CompareOpToGL(info.DepthStencil.Back.CompareOp);
+            m_state.stencilBackRef = static_cast<GLint>(info.DepthStencil.Back.Reference);
             m_state.stencilBackFailOp = StencilOpToGL(info.DepthStencil.Back.FailOp);
             m_state.stencilBackDepthFailOp = StencilOpToGL(info.DepthStencil.Back.DepthFailOp);
             m_state.stencilBackPassOp = StencilOpToGL(info.DepthStencil.Back.PassOp);
+            m_state.stencilFrontCompareMask = info.DepthStencil.Front.CompareMask;
+            m_state.stencilFrontWriteMask = info.DepthStencil.Front.WriteMask;
+            m_state.stencilBackCompareMask = info.DepthStencil.Back.CompareMask;
+            m_state.stencilBackWriteMask = info.DepthStencil.Back.WriteMask;
         }
 
         m_state.topology = PrimitiveTopologyToGL(static_cast<uint32_t>(info.InputAssembly.Topology));
@@ -174,6 +180,21 @@ namespace Cacao
         else
         {
             glDisable(GL_DEPTH_TEST);
+        }
+
+        if (m_state.stencilTestEnabled)
+        {
+            glEnable(GL_STENCIL_TEST);
+            glStencilFuncSeparate(GL_FRONT, m_state.stencilFrontFunc, m_state.stencilFrontRef, m_state.stencilFrontCompareMask);
+            glStencilOpSeparate(GL_FRONT, m_state.stencilFrontFailOp, m_state.stencilFrontDepthFailOp, m_state.stencilFrontPassOp);
+            glStencilMaskSeparate(GL_FRONT, m_state.stencilFrontWriteMask);
+            glStencilFuncSeparate(GL_BACK, m_state.stencilBackFunc, m_state.stencilBackRef, m_state.stencilBackCompareMask);
+            glStencilOpSeparate(GL_BACK, m_state.stencilBackFailOp, m_state.stencilBackDepthFailOp, m_state.stencilBackPassOp);
+            glStencilMaskSeparate(GL_BACK, m_state.stencilBackWriteMask);
+        }
+        else
+        {
+            glDisable(GL_STENCIL_TEST);
         }
 
         if (m_state.cullEnabled)

@@ -21,13 +21,19 @@ namespace Cacao
 
         bool stencilTestEnabled = false;
         GLenum stencilFrontFunc = GL_ALWAYS;
+        GLint stencilFrontRef = 0;
         GLenum stencilFrontFailOp = GL_KEEP;
         GLenum stencilFrontDepthFailOp = GL_KEEP;
         GLenum stencilFrontPassOp = GL_KEEP;
         GLenum stencilBackFunc = GL_ALWAYS;
+        GLint stencilBackRef = 0;
         GLenum stencilBackFailOp = GL_KEEP;
         GLenum stencilBackDepthFailOp = GL_KEEP;
         GLenum stencilBackPassOp = GL_KEEP;
+        GLuint stencilFrontCompareMask = 0xFF;
+        GLuint stencilFrontWriteMask = 0xFF;
+        GLuint stencilBackCompareMask = 0xFF;
+        GLuint stencilBackWriteMask = 0xFF;
 
         GLenum cullMode = GL_BACK;
         bool cullEnabled = true;

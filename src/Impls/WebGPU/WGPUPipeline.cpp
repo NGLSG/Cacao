@@ -9,6 +9,7 @@ namespace Cacao
                                                 const GraphicsPipelineCreateInfo& info)
         : m_layout(info.Layout), m_createInfo(info)
     {
+        m_stencilReference = info.DepthStencil.Front.Reference;
         m_device = std::dynamic_pointer_cast<WGPUDevice>(device);
         if (!m_device || !m_device->GetHandle())
             throw std::runtime_error("WGPUGraphicsPipeline requires a valid WGPUDevice");

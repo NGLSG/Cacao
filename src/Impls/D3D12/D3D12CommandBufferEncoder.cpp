@@ -74,19 +74,29 @@ namespace Cacao
         }
         D3D12_CPU_DESCRIPTOR_HANDLE* pDSV = nullptr;
         D3D12_CPU_DESCRIPTOR_HANDLE dsvHandle{};
-        if (info.DepthAttachment)
+        const RenderingAttachmentInfo* depthStencilAttachment = info.DepthAttachment
+            ? info.DepthAttachment.get()
+            : (info.StencilAttachment ? info.StencilAttachment.get() : nullptr);
+        if (depthStencilAttachment)
         {
-            auto* depthTex = static_cast<D3D12Texture*>(info.DepthAttachment->Texture.get());
+            auto* depthTex = static_cast<D3D12Texture*>(depthStencilAttachment->Texture.get());
             depthTex->CreateDefaultViewIfNeeded();
             auto view = std::dynamic_pointer_cast<D3D12TextureView>(depthTex->GetDefaultView());
             if (view && view->HasDSV())
             {
                 dsvHandle = view->GetDSVHandle();
                 pDSV = &dsvHandle;
-                if (info.DepthAttachment->LoadOp == AttachmentLoadOp::Clear)
-                    m_commandList->ClearDepthStencilView(dsvHandle, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL,
-                        info.DepthAttachment->ClearDepthStencil.Depth,
-                        info.DepthAttachment->ClearDepthStencil.Stencil, 0, nullptr);
+                if (depthStencilAttachment->LoadOp == AttachmentLoadOp::Clear)
+                {
+                    D3D12_CLEAR_FLAGS clearFlags = static_cast<D3D12_CLEAR_FLAGS>(0);
+                    if (info.DepthAttachment)
+                        clearFlags = static_cast<D3D12_CLEAR_FLAGS>(clearFlags | D3D12_CLEAR_FLAG_DEPTH);
+                    if (info.StencilAttachment)
+                        clearFlags = static_cast<D3D12_CLEAR_FLAGS>(clearFlags | D3D12_CLEAR_FLAG_STENCIL);
+                    m_commandList->ClearDepthStencilView(dsvHandle, clearFlags,
+                        depthStencilAttachment->ClearDepthStencil.Depth,
+                        depthStencilAttachment->ClearDepthStencil.Stencil, 0, nullptr);
+                }
             }
         }
         m_commandList->OMSetRenderTargets(
@@ -110,6 +120,7 @@ namespace Cacao
         if (d3dPipeline->GetRootSignature())
             m_commandList->SetGraphicsRootSignature(d3dPipeline->GetRootSignature());
         m_commandList->IASetPrimitiveTopology(d3dPipeline->GetTopology());
+        m_commandList->OMSetStencilRef(d3dPipeline->GetStencilReference());
     }
 
     void D3D12CommandBufferEncoder::BindComputePipeline(const Ref<ComputePipeline>& pipeline)

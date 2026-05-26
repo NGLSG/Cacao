@@ -50,14 +50,24 @@ namespace Cacao
         }
 
         ID3D11DepthStencilView* dsv = nullptr;
-        if (info.DepthAttachment)
+        const RenderingAttachmentInfo* depthStencilAttachment = info.DepthAttachment
+            ? info.DepthAttachment.get()
+            : (info.StencilAttachment ? info.StencilAttachment.get() : nullptr);
+        if (depthStencilAttachment)
         {
-            auto* depthTex = static_cast<D3D11Texture*>(info.DepthAttachment->Texture.get());
+            auto* depthTex = static_cast<D3D11Texture*>(depthStencilAttachment->Texture.get());
             dsv = depthTex->GetDSV();
-            if (info.DepthAttachment->LoadOp == AttachmentLoadOp::Clear)
-                m_context->ClearDepthStencilView(dsv, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL,
-                    info.DepthAttachment->ClearDepthStencil.Depth,
-                    info.DepthAttachment->ClearDepthStencil.Stencil);
+            if (depthStencilAttachment->LoadOp == AttachmentLoadOp::Clear)
+            {
+                UINT clearFlags = 0;
+                if (info.DepthAttachment)
+                    clearFlags |= D3D11_CLEAR_DEPTH;
+                if (info.StencilAttachment)
+                    clearFlags |= D3D11_CLEAR_STENCIL;
+                m_context->ClearDepthStencilView(dsv, clearFlags,
+                    depthStencilAttachment->ClearDepthStencil.Depth,
+                    depthStencilAttachment->ClearDepthStencil.Stencil);
+            }
         }
 
         m_context->OMSetRenderTargets(static_cast<UINT>(rtvs.size()), rtvs.data(), dsv);
@@ -78,7 +88,7 @@ namespace Cacao
         m_context->RSSetState(p->GetRasterizerState());
         float blendFactor[] = {0, 0, 0, 0};
         m_context->OMSetBlendState(p->GetBlendState(), blendFactor, 0xFFFFFFFF);
-        m_context->OMSetDepthStencilState(p->GetDepthStencilState(), 0);
+        m_context->OMSetDepthStencilState(p->GetDepthStencilState(), p->GetStencilReference());
         m_currentVBStride = p->GetVertexStride();
     }
 

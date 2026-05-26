@@ -105,6 +105,7 @@ namespace Cacao
         if (!m_renderPass) return;
         auto* gp = static_cast<WGPUGraphicsPipeline*>(pipeline.get());
         wgpuRenderPassEncoderSetPipeline(m_renderPass, gp->GetHandle());
+        wgpuRenderPassEncoderSetStencilReference(m_renderPass, gp->GetStencilReference());
     }
 
     void WGPUCommandBufferEncoder::BindComputePipeline(const Ref<ComputePipeline>& pipeline)

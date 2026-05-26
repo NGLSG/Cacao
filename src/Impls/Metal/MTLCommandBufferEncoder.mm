@@ -109,6 +109,10 @@ namespace Cacao
         id<MTLRenderPipelineState> state = (id<MTLRenderPipelineState>)mtlPipeline->GetPipelineState();
         if (state)
             [(id<MTLRenderCommandEncoder>)m_renderEncoder setRenderPipelineState:state];
+        id<MTLDepthStencilState> depthStencilState = (id<MTLDepthStencilState>)mtlPipeline->GetDepthStencilState();
+        if (depthStencilState)
+            [(id<MTLRenderCommandEncoder>)m_renderEncoder setDepthStencilState:depthStencilState];
+        [(id<MTLRenderCommandEncoder>)m_renderEncoder setStencilReferenceValue:mtlPipeline->GetStencilReference()];
     }
 
     void MTLCommandBufferEncoder::BindComputePipeline(const Ref<ComputePipeline>& pipeline)

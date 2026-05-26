@@ -16,12 +16,29 @@ namespace Cacao
     {
         bool IsDepthFormat(Format format)
         {
-            return format == Format::D32F;
+            return format == Format::D32F ||
+                format == Format::D32_FLOAT ||
+                format == Format::D24S8 ||
+                format == Format::D24_UNORM_S8_UINT ||
+                format == Format::D32_FLOAT_S8_UINT;
         }
 
         bool IsStencilFormat(Format format)
         {
-            return format == Format::D24S8;
+            return format == Format::D24S8 ||
+                format == Format::D24_UNORM_S8_UINT ||
+                format == Format::D32_FLOAT_S8_UINT ||
+                format == Format::S8_UINT;
+        }
+
+        VkImageAspectFlags AspectMaskForFormat(Format format)
+        {
+            VkImageAspectFlags aspectMask = 0;
+            if (IsDepthFormat(format))
+                aspectMask |= VK_IMAGE_ASPECT_DEPTH_BIT;
+            if (IsStencilFormat(format))
+                aspectMask |= VK_IMAGE_ASPECT_STENCIL_BIT;
+            return aspectMask;
         }
     }
 
@@ -741,7 +758,11 @@ namespace Cacao
         barrier.image = static_cast<VKTexture*>(texture.get())->GetHandle();
         VkImageAspectFlags aspectMask = static_cast<VkImageAspectFlags>(range.AspectMask);
         if (texture->IsDepthStencil())
-            aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        {
+            aspectMask = AspectMaskForFormat(texture->GetFormat());
+            if (aspectMask == 0)
+                aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
+        }
         barrier.subresourceRange.aspectMask = aspectMask;
         barrier.subresourceRange.baseMipLevel = range.BaseMipLevel;
         barrier.subresourceRange.levelCount = range.LevelCount;

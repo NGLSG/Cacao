@@ -13,10 +13,14 @@ namespace Cacao
         ~MTLGraphicsPipeline() override = default;
         Ref<PipelineLayout> GetLayout() const override { return m_layout; }
         id GetPipelineState() const { return m_pipelineState; }
+        id GetDepthStencilState() const { return m_depthStencilState; }
+        uint32_t GetStencilReference() const { return m_stencilReference; }
 
     private:
         Ref<PipelineLayout> m_layout;
         id m_pipelineState = nullptr; // id<MTLRenderPipelineState>
+        id m_depthStencilState = nullptr; // id<MTLDepthStencilState>
+        uint32_t m_stencilReference = 0;
     };
 
     class CACAO_API MTLComputePipeline final : public ComputePipeline

@@ -104,6 +104,32 @@ namespace Cacao
         }
     }
 
+    static MTLStencilOperation ToMTLStencilOperation(StencilOp op)
+    {
+        switch (op)
+        {
+        case StencilOp::Keep:              return MTLStencilOperationKeep;
+        case StencilOp::Zero:              return MTLStencilOperationZero;
+        case StencilOp::Replace:           return MTLStencilOperationReplace;
+        case StencilOp::IncrementAndClamp: return MTLStencilOperationIncrementClamp;
+        case StencilOp::DecrementAndClamp: return MTLStencilOperationDecrementClamp;
+        case StencilOp::Invert:            return MTLStencilOperationInvert;
+        case StencilOp::IncrementWrap:     return MTLStencilOperationIncrementWrap;
+        case StencilOp::DecrementWrap:     return MTLStencilOperationDecrementWrap;
+        default:                           return MTLStencilOperationKeep;
+        }
+    }
+
+    static void ApplyMTLStencilFace(MTLStencilDescriptor* dst, const StencilOpState& src)
+    {
+        dst.stencilFailureOperation = ToMTLStencilOperation(src.FailOp);
+        dst.depthFailureOperation = ToMTLStencilOperation(src.DepthFailOp);
+        dst.depthStencilPassOperation = ToMTLStencilOperation(src.PassOp);
+        dst.stencilCompareFunction = ToMTLCompareFunction(src.CompareOp);
+        dst.readMask = src.CompareMask;
+        dst.writeMask = src.WriteMask;
+    }
+
     MTLGraphicsPipeline::MTLGraphicsPipeline(const Ref<Device>& device, const GraphicsPipelineCreateInfo& info)
     {
         m_layout = info.Layout;
@@ -199,8 +225,13 @@ namespace Cacao
             dsDesc.depthCompareFunction = info.DepthStencil.DepthTestEnable
                 ? ToMTLCompareFunction(info.DepthStencil.DepthCompareOp)
                 : MTLCompareFunctionAlways;
-            // Depth stencil state stored separately; commands bind it at draw time
-            // id<MTLDepthStencilState> dsState = [dev newDepthStencilStateWithDescriptor:dsDesc];
+            if (info.DepthStencil.StencilTestEnable)
+            {
+                ApplyMTLStencilFace(dsDesc.frontFaceStencil, info.DepthStencil.Front);
+                ApplyMTLStencilFace(dsDesc.backFaceStencil, info.DepthStencil.Back);
+                m_stencilReference = info.DepthStencil.Front.Reference;
+            }
+            m_depthStencilState = [dev newDepthStencilStateWithDescriptor:dsDesc];
         }
     }
 

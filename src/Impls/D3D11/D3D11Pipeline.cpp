@@ -177,6 +177,7 @@ namespace Cacao
             };
             dsd.FrontFace = mapStencilFace(info.DepthStencil.Front);
             dsd.BackFace = mapStencilFace(info.DepthStencil.Back);
+            m_stencilReference = info.DepthStencil.Front.Reference;
             CACAO_D3D11_CHECK(dev->CreateDepthStencilState(&dsd, &m_depthStencilState));
         }
 

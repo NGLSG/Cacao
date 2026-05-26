@@ -17,6 +17,7 @@ namespace Cacao
         ID3D11InputLayout* GetInputLayout() const { return m_inputLayout.Get(); }
         ID3D11RasterizerState* GetRasterizerState() const { return m_rasterState.Get(); }
         ID3D11DepthStencilState* GetDepthStencilState() const { return m_depthStencilState.Get(); }
+        UINT GetStencilReference() const { return m_stencilReference; }
         ID3D11BlendState* GetBlendState() const { return m_blendState.Get(); }
         D3D11_PRIMITIVE_TOPOLOGY GetTopology() const { return m_topology; }
         Ref<PipelineLayout> GetLayout() const override { return m_layout; }
@@ -33,6 +34,7 @@ namespace Cacao
         D3D11_PRIMITIVE_TOPOLOGY m_topology = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
         Ref<PipelineLayout> m_layout;
         UINT m_vertexStride = 0;
+        UINT m_stencilReference = 0;
 
     public:
         UINT GetVertexStride() const { return m_vertexStride; }

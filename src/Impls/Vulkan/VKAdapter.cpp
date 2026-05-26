@@ -78,8 +78,9 @@ namespace Cacao
                 return rayTracingFeatures.rayTracingPipeline && accelerationStructureFeatures.accelerationStructure;
             }
         case DeviceFeature::MeshShader:
+        case DeviceFeature::TaskShader:
             {
-                vk::PhysicalDeviceMeshShaderFeaturesNV meshShaderFeatures{};
+                vk::PhysicalDeviceMeshShaderFeaturesEXT meshShaderFeatures{};
                 vk::PhysicalDeviceFeatures2 features2{};
                 features2.setPNext(&meshShaderFeatures);
                 m_physicalDevice.getFeatures2(&features2);
@@ -112,7 +113,7 @@ namespace Cacao
             }
         case DeviceFeature::DrawIndirectCount:
             {
-                return m_features.drawIndirectFirstInstance;
+                return m_features.multiDrawIndirect;
             }
         case DeviceFeature::ShaderFloat16:
             {
@@ -134,6 +135,20 @@ namespace Cacao
             return m_features.independentBlend;
         case DeviceFeature::PipelineStatistics:
             return m_features.pipelineStatisticsQuery;
+        case DeviceFeature::MultiDrawIndirect:
+            return m_features.multiDrawIndirect;
+        case DeviceFeature::FillModeNonSolid:
+            return m_features.fillModeNonSolid;
+        case DeviceFeature::WideLines:
+            return m_features.wideLines;
+        case DeviceFeature::SamplerAnisotropy:
+            return m_features.samplerAnisotropy;
+        case DeviceFeature::TextureCompressionBC:
+            return m_features.textureCompressionBC;
+        case DeviceFeature::TextureCompressionASTC:
+            return m_features.textureCompressionASTC_LDR;
+        case DeviceFeature::ShaderInt16:
+            return m_features.shaderInt16;
         default:
             return false;
         }

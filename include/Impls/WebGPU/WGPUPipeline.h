@@ -15,6 +15,7 @@ namespace Cacao
         Ref<PipelineLayout> m_layout;
         GraphicsPipelineCreateInfo m_createInfo;
         ::WGPURenderPipeline m_pipeline = nullptr;
+        uint32_t m_stencilReference = 0;
 
     public:
         WGPUGraphicsPipeline(const Ref<Device>& device, const GraphicsPipelineCreateInfo& info);
@@ -22,6 +23,7 @@ namespace Cacao
 
         Ref<PipelineLayout> GetLayout() const override { return m_layout; }
         ::WGPURenderPipeline GetHandle() const { return m_pipeline; }
+        uint32_t GetStencilReference() const { return m_stencilReference; }
     };
 
     class CACAO_API WGPUComputePipelineImpl final : public ComputePipeline
