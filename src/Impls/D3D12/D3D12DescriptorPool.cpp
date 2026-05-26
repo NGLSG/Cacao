@@ -90,19 +90,22 @@ namespace Cacao
                 cbvSrvUavCount += b.Count;
             }
         }
-        if (cbvSrvUavCount == 0) cbvSrvUavCount = 1;
-
         std::lock_guard lock(m_mutex);
-        if (m_cbvSrvUavOffset + cbvSrvUavCount > m_cbvSrvUavCapacity)
+        if (cbvSrvUavCount > 0 && m_cbvSrvUavOffset + cbvSrvUavCount > m_cbvSrvUavCapacity)
             throw std::runtime_error("D3D12DescriptorPool: CBV/SRV/UAV heap exhausted (set alloc)");
         if (samplerCount > 0 && m_samplerOffset + samplerCount > m_samplerCapacity)
             throw std::runtime_error("D3D12DescriptorPool: Sampler heap exhausted (set alloc)");
 
         uint32_t cbvHeapOffset = m_cbvSrvUavOffset;
-        auto cbvGpu = GetGPUHandleForCBVSRVUAV(cbvHeapOffset);
-        auto cbvCpu = m_cbvSrvUavHeap->GetCPUDescriptorHandleForHeapStart();
-        cbvCpu.ptr += cbvHeapOffset * m_cbvSrvUavDescriptorSize;
-        m_cbvSrvUavOffset += cbvSrvUavCount;
+        D3D12_GPU_DESCRIPTOR_HANDLE cbvGpu = {};
+        D3D12_CPU_DESCRIPTOR_HANDLE cbvCpu = {};
+        if (cbvSrvUavCount > 0)
+        {
+            cbvGpu = GetGPUHandleForCBVSRVUAV(cbvHeapOffset);
+            cbvCpu = m_cbvSrvUavHeap->GetCPUDescriptorHandleForHeapStart();
+            cbvCpu.ptr += cbvHeapOffset * m_cbvSrvUavDescriptorSize;
+            m_cbvSrvUavOffset += cbvSrvUavCount;
+        }
 
         D3D12_GPU_DESCRIPTOR_HANDLE sampGpu = {};
         D3D12_CPU_DESCRIPTOR_HANDLE sampCpu = {};
@@ -120,7 +123,8 @@ namespace Cacao
             cbvGpu, cbvCpu, cbvSrvUavCount, m_cbvSrvUavDescriptorSize,
             sampGpu, sampCpu, samplerCount, m_samplerDescriptorSize,
             std::move(bindingMap),
-            m_cbvSrvUavHeap.Get(), m_samplerHeap.Get());
+            cbvSrvUavCount > 0 ? m_cbvSrvUavHeap.Get() : nullptr,
+            samplerCount > 0 ? m_samplerHeap.Get() : nullptr);
     }
 
     void D3D12DescriptorPool::Reset()
