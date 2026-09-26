@@ -1,234 +1,100 @@
-# Cacao RHI Getting Started Guide
+# Getting Started
 
-## Introduction
-
-Cacao is a cross-backend graphics Rendering Hardware Interface (RHI) providing a unified C++ API for different GPU backends:
-
-- **DirectX 12** — Primary backend on Windows
-- **Vulkan** — Cross-platform backend
-- **Metal** — macOS/iOS backend
-- **WebGPU** — Web and cross-platform backend (Dawn/wgpu-native)
-- **DirectX 11** / **OpenGL** — Compatibility backends
-
-Cacao supports rasterization pipelines, compute pipelines, and ray tracing pipelines, using Slang as the shading language.
+Cacao is a C++20 rendering hardware interface. Application code creates an instance, device, resources, and command encoder; CMake selects which backend implementations are compiled into the shared library.
 
 ## Requirements
 
-| Dependency | Minimum Version |
-|------------|----------------|
-| Windows | 10/11 |
-| MSVC | Visual Studio 2022 |
-| CMake | 3.20+ |
-| Vulkan SDK | 1.3+ headers to build; Vulkan 1.1+ loader and device to run |
+- CMake 4.0 or newer and a C++20 compiler. The project calls `cmake_minimum_required(VERSION 4.0)`.
+- GitHub access so CPM can fetch Slang `v2026.5.2`.
+- A Vulkan SDK and Vulkan-Hpp for the default Vulkan backend. Set `VULKAN_HEADERS_ROOT` if `vulkan/vulkan.hpp` is not found automatically.
+- A Windows SDK for the Windows-default D3D11 and D3D12 backends.
+- The WebGPU backend downloads a prebuilt Windows x64 Dawn package. It fails configuration on other platforms.
 
-## Building
+OpenGL uses the bundled loader in `third_party/glad`; no Python generator step is required.
 
-```bash
-# Configure (Ninja recommended)
-cmake -B cmake-build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
+## Configure and build
 
-# Build all targets
-cmake --build cmake-build-debug
-
-# Build a single demo
+```powershell
+cmake -S . -B cmake-build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
 cmake --build cmake-build-debug --target HelloTriangle
 ```
 
-## Core Concepts
+Useful options are `CACAO_BACKEND_VULKAN`, `CACAO_BACKEND_D3D12`, `CACAO_BACKEND_D3D11`, `CACAO_BACKEND_OPENGL`, `CACAO_BACKEND_OPENGLES`, and `CACAO_BACKEND_WEBGPU`. D3D defaults are ON only on Windows. OpenGL and OpenGL ES default to OFF. There is no Metal CMake option yet.
 
-### Instance
+The Android smoke target and device commands are documented in [tests/android/README.md](../tests/android/README.md).
 
-The entry point of Cacao, responsible for backend initialization and global state management.
+## Run the correct executable
 
-```cpp
-InstanceCreateInfo info;
-info.type = BackendType::DirectX12;
-info.applicationName = "MyApp";
-info.enabledFeatures = {InstanceFeature::ValidationLayer, InstanceFeature::Surface};
-auto instance = Instance::Create(info);
+Only the `Test` target built from `main.cpp` reads `CACAO_BACKEND`:
+
+```powershell
+$env:CACAO_BACKEND = "d3d12"
+.\cmake-build-debug\Test.exe
 ```
 
-### Adapter
+Accepted names are `vulkan`, `vk`, `d3d12`, `dx12`, `directx12`, `d3d11`, `dx11`, `directx11`, `opengl`, `gl`, `opengles`, and `gles`. Unrecognized values stay on `Test`'s Vulkan default. The names `metal` and `webgpu` are not parsed by `main.cpp`.
 
-A GPU adapter representing a physical graphics card. Obtained via `Instance::EnumerateAdapters()`.
+All current desktop demos assign `BackendType::DirectX12` directly. Enabling another backend in CMake does not by itself switch those demos.
 
-```cpp
-auto adapter = instance->EnumerateAdapters().front();
-std::cout << "GPU: " << adapter->GetProperties().name << std::endl;
-```
+## Initialization order
 
-### Device
+1. Fill `NativeWindowHandle` for the platform window.
+2. Create an `Instance`.
+3. Enumerate adapters and create a `Surface`.
+4. Create a `Device` with the surface as `CompatibleSurface`.
+5. Query surface capabilities and create a `Swapchain`.
+6. Create a `ShaderCompiler`, shaders, pipeline layout, and pipeline.
+7. Create one `Synchronization` object for the number of frames in flight.
 
-A logical device that serves as the factory for creating all GPU resources.
+`BackendType::Auto` selects the first compiled backend in platform order. On Windows that order is D3D12, Vulkan, D3D11, OpenGL, WebGPU. It does not consult `CACAO_BACKEND`.
 
-```cpp
-DeviceCreateInfo deviceCI;
-deviceCI.QueueRequests = {{QueueType::Graphics, 1, 1.0f}};
-deviceCI.CompatibleSurface = surface;
-auto device = adapter->CreateDevice(deviceCI);
-```
+## Headers
 
-### Surface & Swapchain
+Include `Cacao.hpp` for the normal C++ API. Include `CacaoEasy.h` separately for `EasyContext`; it is not included by the umbrella header. C callers use `CacaoC.h`.
 
-Surface connects the window system to the graphics backend; Swapchain manages multiple back buffers for tear-free frame presentation.
+`EasyContext` creates the instance, first adapter, one graphics queue, swapchain, synchronization, and shader compiler. Its quick pipeline helper does not infer descriptor layouts from shader reflection and does not disable the default depth test.
 
-```cpp
-auto swapchain = device->CreateSwapchain(
-    SwapchainBuilder()
-    .SetExtent(surfaceCaps.currentExtent)
-    .SetFormat(Format::BGRA8_UNORM)
-    .SetColorSpace(ColorSpace::SRGB_NONLINEAR)
-    .SetPresentMode(PresentMode::Fifo)  // V-Sync
-    .SetMinImageCount(imageCount)
-    .SetSurface(surface)
-    .Build());
-```
-
-### CommandBufferEncoder
-
-A command encoder that records GPU commands (draw, compute, copy, barriers, etc.).
+## A minimal recorded frame
 
 ```cpp
-auto cmd = device->CreateCommandBufferEncoder(CommandBufferType::Primary);
-cmd->Begin({true});
-// ... record commands ...
+auto cmd = device->CreateCommandBufferEncoder();
+cmd->Begin();
+auto backBuffer = swapchain->GetBackBuffer(imageIndex);
+cmd->TransitionImage(backBuffer, ImageTransition::UndefinedToColorAttachment);
+
+RenderingInfo rendering;
+rendering.RenderArea = {0, 0, extent.width, extent.height};
+RenderingAttachmentInfo color;
+color.Texture = backBuffer;
+color.LoadOp = AttachmentLoadOp::Clear;
+color.ClearValue = ClearValue::ColorFloat(0.0f, 0.0f, 0.0f, 1.0f);
+rendering.ColorAttachments = {color};
+
+cmd->BeginRendering(rendering);
+cmd->BindGraphicsPipeline(pipeline);
+cmd->Draw(3, 1, 0, 0);
+cmd->EndRendering();
+cmd->TransitionImage(backBuffer, ImageTransition::ColorAttachmentToPresent);
 cmd->End();
-graphicsQueue->Submit(cmd, sync, frame);
+queue->Submit(cmd, sync, frame);
+swapchain->Present(queue, sync, frame);
 ```
 
-### GraphicsPipeline
+For a pipeline without a depth attachment, call `.SetDepthTest(false, false)` as well. The depth state defaults to enabled.
 
-A graphics pipeline state object that encapsulates shaders, vertex format, rasterization settings, blend modes, etc.
+## Verify the build
 
-```cpp
-auto pipeline = device->CreateGraphicsPipeline(
-    GraphicsPipelineBuilder()
-    .SetShaders({vs, fs})
-    .AddVertexBinding(0, sizeof(Vertex))
-    .AddVertexAttribute(0, 0, Format::RGB32_FLOAT, 0)
-    .SetTopology(PrimitiveTopology::TriangleList)
-    .SetCullMode(CullMode::None)
-    .AddColorFormat(swapchain->GetFormat())
-    .AddColorAttachmentDefault(false)
-    .SetLayout(pipelineLayout)
-    .Build());
+```powershell
+cmake --build cmake-build-debug --target ConformanceTest
+ctest --test-dir cmake-build-debug -R ConformanceTest --output-on-failure
 ```
 
-### DescriptorSet
+The conformance executable currently adds only Vulkan to its runtime list. Its result does not certify D3D, OpenGL, GLES, or WebGPU.
 
-A resource binding set that binds Buffers, Textures, Samplers, and other resources to shader slots in the pipeline.
+## Next reading
 
-```cpp
-auto layout = device->CreateDescriptorSetLayout(
-    DescriptorSetLayoutBuilder()
-    .AddBinding(0, DescriptorType::UniformBuffer, 1, ShaderStage::Vertex)
-    .Build());
-
-auto pool = device->CreateDescriptorPool(
-    DescriptorPoolBuilder()
-    .SetMaxSets(framesInFlight)
-    .AddPoolSize(DescriptorType::UniformBuffer, framesInFlight)
-    .Build());
-
-auto descSet = pool->AllocateDescriptorSet(layout);
-descSet->WriteBuffer({0, uniformBuffer, 0, sizeof(MVPData), bufSize, DescriptorType::UniformBuffer, 0});
-descSet->Update();
-```
-
-## Basic Frame Rendering Flow
-
-```
-1. sync->WaitForFrame(frame)        // Wait for GPU to finish old frame
-2. swapchain->AcquireNextImage()     // Acquire available back buffer
-3. sync->ResetFrameFence(frame)      // Reset fence
-4. cmd->Begin()                      // Begin recording commands
-5. TransitionImage → ColorAttachment // Resource state transition
-6. BeginRendering()                  // Begin render pass
-7. SetViewport / SetScissor          // Set render area
-8. BindPipeline / BindVertexBuffer   // Bind resources
-9. Draw / DrawIndexed                // Issue draw calls
-10. EndRendering()                   // End render pass
-11. TransitionImage → Present        // Prepare for presentation
-12. cmd->End()                       // End recording
-13. queue->Submit(cmd, sync, frame)  // Submit to GPU
-14. swapchain->Present()             // Display on screen
-```
-
-## Demo Overview
-
-| Demo | Description | Key Features |
-|------|-------------|-------------|
-| **HelloTriangle** | Colored triangle | Minimal rasterization, vertex color interpolation |
-| **Scene3D** | Rotating colored cube | MVP matrices, UniformBuffer, indexed drawing |
-| **TexturedQuad** | Textured quad | Texture creation, Sampler, SampledImage |
-| **ComputeDemo** | Compute pipeline | Compute Shader, SSBO |
-| **ShadowMap** | Shadow mapping | Multi-pass rendering, depth texture |
-| **CornellBox** | Path tracing | Ray tracing pipeline, acceleration structures, SBT |
-
-## Writing Shaders (Slang)
-
-Cacao uses [Slang](https://shader-slang.com/) as its shading language, which is highly compatible with HLSL syntax.
-
-### Entry Point Attributes
-
-```hlsl
-[shader("vertex")]
-VSOutput mainVS(VSInput input) { ... }
-
-[shader("fragment")]
-float4 mainPS(VSOutput input) : SV_Target { ... }
-```
-
-### Vertex Semantics
-
-The `semanticName` parameter in `AddVertexAttribute` on the C++ side defaults to `"TEXCOORD"`. To customize:
-
-```cpp
-// Specify POSITION semantic on C++ side
-.AddVertexAttribute(0, 0, Format::RGB32_FLOAT, 0, "POSITION", 0)
-```
-
-```hlsl
-// Match in shader
-float3 position : POSITION;
-```
-
-### Resource Bindings
-
-```hlsl
-// Uniform Buffer (cbuffer)
-[[vk::binding(0, 0)]]
-cbuffer MVPBuffer : register(b0) { float4x4 mvp; };
-
-// Storage Buffer
-[[vk::binding(0, 0)]]
-StructuredBuffer<MyStruct> data : register(t0);
-
-// Texture + Sampler
-[[vk::binding(1, 0)]]
-Texture2D myTexture : register(t1);
-[[vk::binding(2, 0)]]
-SamplerState mySampler : register(s2);
-```
-
-### Matrix Convention
-
-Cacao uses column-major matrices. In Slang, use row-vector × matrix multiplication:
-
-```hlsl
-output.position = mul(float4(pos, 1.0), mvpMatrix);
-```
-
-## Cross-Backend Notes
-
-| Item | DX12 | Vulkan | Metal | WebGPU |
-|------|------|--------|-------|--------|
-| Swapchain Format | `BGRA8_UNORM` | `BGRA8_UNORM` / `RGBA8_UNORM` | `BGRA8_UNORM` | `BGRA8_UNORM` |
-| Shader Bytecode | DXIL | SPIR-V | MSL (Metal Shading Language) | WGSL |
-| Y-axis Direction | Unified by framework | Unified by framework | Unified by framework | Unified by framework |
-| Validation | D3D12 Debug Layer | Vulkan Validation Layer | Metal API Validation | WebGPU Error Callback |
-| Backend Selection | `BackendType::DirectX12` | `BackendType::Vulkan` | `BackendType::Metal` | `BackendType::WebGPU` |
-| Ray Tracing | DXR 1.1 | VK_KHR_ray_tracing | Metal RT (macOS 11+) | Not supported |
-| Platform | Windows | Windows/Linux/macOS | macOS/iOS | All (via Dawn) |
-
-Cacao is designed to make application code completely backend-agnostic. Simply choose the backend in `InstanceCreateInfo::type`. Shaders are written in Slang, and the framework automatically compiles them to the appropriate bytecode for the selected backend.
+- [Tutorial](tutorial.md) for the triangle flow.
+- [API reference](api-reference.md) for factories and structs.
+- [Architecture](architecture.md) for ownership and backend mapping.
+- [Backend notes](backend-notes.md) for feature boundaries.
+- [Shader guide](shader-guide.md) for Slang targets and bindings.

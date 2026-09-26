@@ -1,311 +1,253 @@
 # API 参考
 
-## Instance (实例)
+本页只记录 `include/` 中的公共 C++ API。后端头文件位于 `include/Impls`，不属于稳定的应用接口。
 
-RHI 入口点，创建后端特定的实现。
-
-```cpp
-InstanceCreateInfo info;
-info.type = BackendType::DirectX12;  // Vulkan, DirectX11, OpenGL 等
-info.applicationName = "MyApp";
-info.enabledFeatures = {InstanceFeature::ValidationLayer};
-auto instance = Instance::Create(info);
-```
-
-**方法:**
-- `EnumerateAdapters()` — 列出可用 GPU
-- `CreateSurface(NativeWindowHandle)` — 创建窗口表面
-- `CreateShaderCompiler()` — 创建 Slang 着色器编译器
-
-## Adapter (适配器)
-
-代表物理 GPU。
+## 类型约定
 
 ```cpp
-auto adapters = instance->EnumerateAdapters();
-auto props = adapters[0]->GetProperties();  // name, vendorID, memory
-auto device = adapters[0]->CreateDevice(deviceCreateInfo);
+template <typename T>
+using Ref = std::shared_ptr<T>;
 ```
 
-## Device (设备)
+工厂返回 `Ref<T>`。枚举标志提供 `|` 和 `&` 运算符。字符串名称通过各枚举的 `to_string` 特化提供，不依赖通用格式化库。
 
-逻辑设备，用于创建资源。
+## Instance
 
 ```cpp
-auto buffer = device->CreateBuffer(BufferBuilder().SetSize(1024).SetUsage(BufferUsageFlags::StorageBuffer).Build());
-auto texture = device->CreateTexture(TextureBuilder().SetSize(256, 256).SetFormat(Format::RGBA8_UNORM).Build());
-auto sampler = device->CreateSampler(SamplerBuilder().SetFilter(Filter::Linear, Filter::Linear).Build());
-auto pipeline = device->CreateGraphicsPipeline(pipelineInfo);
-auto cmd = device->CreateCommandBufferEncoder();
-auto queue = device->GetQueue(QueueType::Graphics, 0);
+enum class BackendType
+{
+    Auto, Vulkan, DirectX12, DirectX11,
+    Metal, OpenGL, OpenGLES, WebGPU
+};
+
+enum class InstanceFeature
+{
+    ValidationLayer = 0x00000001,
+    Surface         = 0x00000002,
+    RayTracing      = 0x00000004,
+    MeshShader      = 0x00000008,
+    BindlessDescriptors = 0x00000016
+};
+
+struct InstanceCreateInfo
+{
+    BackendType type = BackendType::Auto;
+    std::string applicationName;
+    uint32_t appVersion = 1;
+    std::vector<InstanceFeature> enabledFeatures;
+};
 ```
 
-## Buffer (缓冲区)
+| 方法 | 行为 |
+|------|------|
+| `Instance::Create` | 创建并初始化具体后端，失败抛出 `std::runtime_error` |
+| `GetType` | 返回实际后端，而不是请求中的 `Auto` |
+| `EnumerateAdapters` | 返回可用物理适配器 |
+| `IsFeatureEnabled` | 查询实例特性是否启用 |
+| `CreateSurface` | 用平台窗口句柄创建 Surface |
+| `CreateShaderCompiler` | 创建绑定到该实例后端的编译器 |
 
-GPU 内存缓冲区，用于顶点、索引、Uniform、存储等。
+`NativeWindowHandle` 在 Windows 上包含 `hWnd` 和 `hInst`，Apple 上包含 `metalLayer`，Android 上包含 `aNativeWindow`。Linux 字段由 `USE_WAYLAND`、`USE_XCB` 或 `USE_XLIB` 决定。`IsValid()` 检查当前平台所需字段。
+
+## Adapter
+
+`AdapterProperties` 包含 `deviceID`、`vendorID`、`name`、`type` 和 `dedicatedVideoMemory`。适配器类型是 `Discrete`、`Integrated`、`Software` 或 `Unknown`。
+
+| 方法 | 行为 |
+|------|------|
+| `GetProperties` | 返回适配器属性 |
+| `GetAdapterType` | 返回离散、集成、软件或未知类型 |
+| `IsFeatureSupported` | 查询一个 `DeviceFeature` |
+| `QueryLimits` | 返回纹理、计算、描述符和队列限制 |
+| `CreateDevice` | 创建逻辑设备 |
+| `FindQueueFamilyIndex` | 返回队列类型对应的家族索引 |
+
+`DeviceFeature` 包含多视口、间接绘制、几何/细分、各向异性、BC/ASTC、bindless、设备地址、mesh/task、光追管线、ray query、加速结构、VRS、条件渲染、16/64 位着色器类型和 pipeline statistics。枚举存在不等于当前后端实现了该功能。
+
+`DeviceLimits` 包含纹理尺寸、颜色附件、viewport、compute workgroup、descriptor set、push constant、UBO/SSBO、各向异性、MSAA 和缓冲上限，以及异步计算、传输队列、pipeline cache 序列化和图形阶段 storage write 布尔值。
+
+## Device
 
 ```cpp
-auto buf = device->CreateBuffer(
-    BufferBuilder()
-    .SetSize(sizeof(MyData) * count)
-    .SetUsage(BufferUsageFlags::StorageBuffer)
-    .SetMemoryUsage(BufferMemoryUsage::CpuToGpu)
-    .Build());
+struct QueueRequest
+{
+    QueueType Type;
+    uint32_t Count = 1;
+    float Priority = 1.0f;
+};
 
-void* ptr = buf->Map();       // 映射到 CPU 内存
-memcpy(ptr, data, size);      // 写入数据
-buf->Flush();                  // 同步到 GPU
+struct DeviceCreateInfo
+{
+    std::vector<DeviceFeature> EnabledFeatures;
+    std::vector<QueueRequest> QueueRequests;
+    Ref<Surface> CompatibleSurface = nullptr;
+    void* Next = nullptr;
+};
 ```
 
-**Usage 标志:** `VertexBuffer`, `IndexBuffer`, `UniformBuffer`, `StorageBuffer`, `TransferSrc`, `TransferDst`
+必用工厂：
 
-## Texture (纹理)
+| 方法 | 返回 |
+|------|------|
+| `GetQueue(type, index)` | 队列 |
+| `CreateSwapchain` | 交换链 |
+| `CreateCommandBufferEncoder` | 主或辅助命令编码器 |
+| `CreateBuffer` / `CreateTexture` / `CreateSampler` | GPU 资源 |
+| `CreateDescriptorSetLayout` / `CreateDescriptorPool` | 描述符对象 |
+| `CreatePipelineLayout` | 管线布局 |
+| `CreateShaderModule` | 从字节码创建模块 |
+| `CreateGraphicsPipeline` / `CreateComputePipeline` | 管线 |
+| `CreateSynchronization` | 飞行帧同步对象 |
+| `CreatePipelineCache` | 管线缓存 |
 
-GPU 图像资源。
+可选工厂默认返回 `nullptr`：`CreateQueryPool`、`CreateTimelineSemaphore`、`CreateAccelerationStructure`、`CreateRayTracingPipeline` 和 `CreateShaderBindingTable`。
+
+命令池方法是 `ResetCommandPool`、`ReturnCommandBuffer`、`FreeCommandBuffer` 和 `ResetCommandBuffer`。
+
+## Surface 与 Swapchain
+
+`Surface::GetCapabilities` 返回最小/最大图像数、当前尺寸、尺寸范围和 `SurfaceTransform`。另外可查询支持的 `SurfaceFormat` 和 `PresentMode`。`GetPresentQueue` 返回用于 `Present` 的队列。
 
 ```cpp
-auto tex = device->CreateTexture(
-    TextureBuilder()
-    .SetType(TextureType::Texture2D)
-    .SetSize(width, height)
-    .SetFormat(Format::RGBA8_UNORM)
-    .SetUsage(TextureUsageFlags::Sampled | TextureUsageFlags::TransferDst)
-    .Build());
-
-tex->CreateDefaultViewIfNeeded();
-auto view = tex->GetDefaultView();
+struct SwapchainCreateInfo
+{
+    Extent2D Extent;
+    Format Format = Format::BGRA8_UNORM;
+    ColorSpace ColorSpace = ColorSpace::SRGB_NONLINEAR;
+    PresentMode PresentMode = PresentMode::Mailbox;
+    uint32_t MinImageCount = 3;
+    SurfaceTransform PreTransform;
+    CompositeAlpha CompositeAlpha = CompositeAlpha::Opaque;
+    SwapchainUsageFlags Usage = SwapchainUsageFlags::ColorAttachment;
+    bool Clipped = true;
+    Ref<Surface> CompatibleSurface = nullptr;
+    uint32_t ImageArrayLayers = 1;
+};
 ```
 
-## Swapchain (交换链)
+`AcquireNextImage(sync, frameIndex, outImageIndex)` 把图像索引写到引用参数并返回 `Result`。`Present(queue, sync, frameIndex)` 呈现该飞行帧。`GetBackBuffer` 使用的是图像索引，不是飞行帧索引。
 
-管理窗口表面的呈现。
+`Result` 的值是 `Success`、`Timeout`、`NotReady`、`Suboptimal`、`OutOfDate`、`DeviceLost` 和 `Error`。
+
+## Buffer 与 Texture
+
+`BufferCreateInfo` 包含 `Size`、`Usage`、`MemoryUsage`、`Name` 和 `InitialData`。内存用途是 `GpuOnly`、`CpuToGpu`、`GpuToCpu` 和 `CpuOnly`。
+
+`Buffer` 提供 `Map`、`Unmap`、`Flush`、`GetDeviceAddress` 和模板 `Write<T>()`。`Write` 调用 `Map`，但不会自动 `Unmap`。
+
+常用 usage 是 `TransferSrc`、`TransferDst`、`UniformBuffer`、`StorageBuffer`、`IndexBuffer`、`VertexBuffer`、`IndirectBuffer`、`ShaderDeviceAddress`、`AccelerationStructure` 和 `ShaderBindingTable`。`StorageBufferReadOnly` 与 `StorageBuffer` 当前是同一位，`StorageBufferReadWrite` 额外设置 bit 9。
+
+`TextureCreateInfo` 包含类型、尺寸、数组层、mip、格式、usage、初始状态、采样数、名称和初始数据。`Texture::CreateView` 使用 `TextureViewDesc`，`GetDefaultView` 返回默认视图。
+
+`Format` 定义在 `Core.h`，覆盖 8 到 32 位颜色、深度模板、BC 压缩和若干 HDR 格式。`Format::D24S8` 是 `D24_UNORM_S8_UINT` 的别名，`Format::D32F` 是 `D32_FLOAT` 的别名。
+
+## Sampler、描述符和布局
+
+`SamplerCreateInfo` 包含 min/mag filter、mipmap、UVW 地址模式、LOD、各向异性、比较器和边框色。
+
+`DescriptorType` 包含 `Sampler`、`CombinedImageSampler`、`SampledImage`、`StorageImage`、`UniformBuffer`、`StorageBuffer`、动态 UBO/SSBO、`InputAttachment` 和 `AccelerationStructure`。
 
 ```cpp
-auto swapchain = device->CreateSwapchain(
-    SwapchainBuilder()
-    .SetExtent(width, height)
-    .SetFormat(Format::BGRA8_UNORM)
-    .SetPresentMode(PresentMode::Mailbox)
-    .SetMinImageCount(3)
-    .SetSurface(surface)
-    .Build());
-
-int imageIndex;
-swapchain->AcquireNextImage(sync, frameIdx, imageIndex);  // 获取下一帧
-auto backBuffer = swapchain->GetBackBuffer(imageIndex);     // 获取后缓冲
-swapchain->Present(queue, sync, frameIdx);                  // 呈现
+DescriptorSetLayoutBuilder()
+    .AddBinding(binding, type, count, stages);
+DescriptorPoolBuilder()
+    .SetMaxSets(maxSets)
+    .AddPoolSize(type, count);
+PipelineLayoutBuilder()
+    .AddSetLayout(setLayout)
+    .AddPushConstant(stages, offset, size);
 ```
 
-## DescriptorSet (描述符集)
+`DescriptorSet::WriteBuffer` 使用 `BufferWriteInfo`：binding、buffer、offset、stride、size、type、array element。纹理写入包含 texture view、资源状态、类型、可选 sampler 和 array element。所有写入完成后调用 `Update()`。
 
-将资源（缓冲区、纹理、采样器）绑定到着色器插槽。
+## 管线
 
-```cpp
-// 布局定义
-auto layout = device->CreateDescriptorSetLayout(
-    DescriptorSetLayoutBuilder()
-    .AddBinding(0, DescriptorType::StorageBuffer, 1, ShaderStage::Vertex)     // SSBO
-    .AddBinding(1, DescriptorType::SampledImage, 1, ShaderStage::Fragment)    // 纹理
-    .AddBinding(2, DescriptorType::Sampler, 1, ShaderStage::Fragment)         // 采样器
-    .Build());
+`GraphicsPipelineCreateInfo` 包含着色器、顶点绑定和属性、输入装配、光栅化、深度模板、混合、MSAA、颜色格式、深度格式、pipeline layout 和 pipeline cache。
 
-// 池和集
-auto pool = device->CreateDescriptorPool(...);
-auto descriptorSet = pool->AllocateDescriptorSet(layout);
+Builder 默认值继承这些结构体：
 
-// 写入资源
-descriptorSet->WriteBuffer({0, myBuffer, 0, sizeof(MyStruct), bufferSize, DescriptorType::StorageBuffer});
-descriptorSet->WriteTexture({1, textureView, ResourceState::ShaderRead, DescriptorType::SampledImage});
-descriptorSet->WriteSampler({2, mySampler});
-descriptorSet->Update();
-```
+- topology 是 `TriangleList`；
+- cull mode 是 `Back`，front face 是逆时针；
+- depth test 和 depth write 都开启，比较函数是 `Less`；
+- blend 关闭，颜色写掩码是 `All`；
+- MSAA 是 1 倍。
 
-## Pipeline (管线)
+因此没有深度附件的全屏三角形要显式 `SetCullMode(CullMode::None)` 和 `SetDepthTest(false, false)`。
 
-图形或计算管线状态。
+`ComputePipelineCreateInfo` 只包含 compute shader、layout 和 cache。`RayTracingPipelineCreateInfo` 包含 shader libraries、最大递归深度、layout 和 cache。
 
-```cpp
-auto pipeline = device->CreateGraphicsPipeline(
-    GraphicsPipelineBuilder()
-    .SetShaders({vertexShader, fragmentShader})
-    .SetTopology(PrimitiveTopology::TriangleList)
-    .SetCullMode(CullMode::Back)
-    .SetDepthTest(true, true)
-    .AddColorAttachmentDefault(true)  // Alpha 混合
-    .AddColorFormat(Format::BGRA8_UNORM)
-    .SetLayout(pipelineLayout)
-    .Build());
-```
+## 命令编码器
 
-## CommandBufferEncoder (命令编码器)
+生命周期方法是 `Begin`、`End`、`Reset`、`ReturnToPool` 和 `Free`。`CommandBufferBeginInfo` 默认 `OneTimeSubmit = true`。
 
-录制 GPU 命令，延迟执行。
+| 分组 | 方法 |
+|------|------|
+| 渲染 | `BeginRendering`、`EndRendering`、`BindGraphicsPipeline`、`SetViewport`、`SetScissor` |
+| 绘制 | `BindVertexBuffer`、`BindIndexBuffer`、`Draw`、`DrawIndexed` |
+| 间接 | `DrawIndirect`、`DrawIndexedIndirect`、`DispatchIndirect` |
+| 可选间接 | `DrawIndirectCount`、`DrawIndexedIndirectCount`、`DispatchMesh` |
+| 描述符 | `BindDescriptorSets`、`PushConstants` |
+| 计算 | `BindComputePipeline`、`BindComputeDescriptorSets`、`ComputePushConstants`、`Dispatch` |
+| 复制 | `CopyBuffer`、`CopyBufferToImage`、`CopyTexture2D`、`ResolveTexture` |
+| 状态 | `TransitionImage`、`TransitionBuffer`、`MemoryBarrierFast`、`PipelineBarrier` |
+| 查询 | `ResetQueryPool`、`BeginQuery`、`EndQuery`、`WriteTimestamp` |
+| 光追 | `BuildAccelerationStructure`、`BindRayTracingPipeline`、`BindRayTracingDescriptorSets`、`TraceRays` |
+| 调试 | `BeginDebugLabel`、`EndDebugLabel`、`InsertDebugLabel` |
+| 原生 | `GetNativeHandle`、`ExecuteNative` |
 
-```cpp
-auto cmd = device->CreateCommandBufferEncoder();
-cmd->Reset();
-cmd->Begin({true});
+可选命令在基类中是空函数。调用前要用设备功能和工厂返回值确认后端支持。
 
-cmd->BeginRendering(renderInfo);              // 开始渲染
-cmd->SetViewport({0, 0, w, h, 0, 1});        // 设置视口
-cmd->SetScissor({0, 0, w, h});               // 设置裁剪
-cmd->BindGraphicsPipeline(pipeline);          // 绑定管线
-cmd->BindDescriptorSets(pipeline, 0, {set});  // 绑定描述符
-cmd->Draw(vertexCount, instanceCount, 0, 0);  // 绘制
-cmd->EndRendering();                          // 结束渲染
+`RenderingAttachmentInfo` 包含纹理、load/store op、颜色清除值和深度模板清除值。`RenderingInfo` 包含区域、颜色附件、可选深度附件、可选模板附件和层数。
 
-cmd->End();
-queue->Submit(cmd, sync, frameIndex);         // 提交到 GPU
-```
+## 同步、查询和光追
 
-## Synchronization (同步)
+`Synchronization` 提供 `WaitForFrame`、`ResetFrameFence`、`AcquireNextImageIndex`、`GetMaxFramesInFlight` 和 `WaitIdle`。
 
-帧级别的 GPU 同步。
+`TimelineSemaphore` 提供 `Signal`、`Wait` 和 `GetValue`。`QueryPool` 提供 `Reset`、`GetResults`、`GetType` 和 `GetCount`，类型是 `Occlusion`、`Timestamp` 和 `PipelineStatistics`。
 
-```cpp
-auto sync = device->CreateSynchronization(swapchain->GetImageCount());
+`AccelerationStructureCreateInfo` 包含 BLAS/TLAS 类型、几何体、实例、是否允许更新和是否偏向快速追踪。几何体描述包含顶点缓冲、索引缓冲、transform 和 opaque 标志。
 
-// 每帧:
-sync->WaitForFrame(frameIndex);   // CPU 等待 GPU 完成
-// ... 录制和提交 ...
-sync->WaitIdle();                  // 等待所有帧完成
-```
+`ShaderBindingTable` 返回底层 buffer 以及 ray generation、miss、hit group、callable 的偏移和入口大小。
 
-## ShaderCompiler (着色器编译器)
+## ShaderCompiler
 
-将 Slang 着色器编译为后端原生格式。
+| 方法 | 行为 |
+|------|------|
+| `ShaderCompiler::Create(backend)` | 创建并初始化 session |
+| `CompileOrLoad(device, info)` | 读取缓存或编译一个入口 |
+| `CompileLibrary(device, path, entries)` | 编译多入口 shader library |
+| `SetCacheDirectory(path)` | 设置并创建缓存目录 |
+| `PruneCache` | 删除缓存目录中的所有文件 |
+| `ExtractReflection` | 从 Slang program 提取绑定 |
+| `CreateLayoutsFromReflection` | 生成描述符布局 |
+| `ValidateShaderAgainstLayout` | 比较反射结果和手工布局 |
 
-```cpp
-auto compiler = instance->CreateShaderCompiler();
-compiler->SetCacheDirectory("shader_cache");
+`ShaderCreateInfo` 包含 `SourcePath`、`EntryPoint`、`Stage`、`Defines` 和 `Profile`。`Defines` 当前只影响缓存键。
 
-ShaderCreateInfo sci;
-sci.SourcePath = "shader.slang";
-sci.EntryPoint = "mainVS";
-sci.Stage = ShaderStage::Vertex;
-auto vs = compiler->CompileOrLoad(device, sci);
-```
+## Builder
 
-着色器缓存自动管理 — 编译结果保存到磁盘，后续运行直接加载。
+| Builder | 创建信息 |
+|---------|----------|
+| `BufferBuilder` | `BufferCreateInfo` |
+| `TextureBuilder` | `TextureCreateInfo` |
+| `SamplerBuilder` | `SamplerCreateInfo` |
+| `DescriptorSetLayoutBuilder` | `DescriptorSetLayoutCreateInfo` |
+| `DescriptorPoolBuilder` | `DescriptorPoolCreateInfo` |
+| `PipelineLayoutBuilder` | `PipelineLayoutCreateInfo` |
+| `GraphicsPipelineBuilder` | `GraphicsPipelineCreateInfo` |
+| `ComputePipelineBuilder` | `ComputePipelineCreateInfo` |
+| `SwapchainBuilder` | `SwapchainCreateInfo` |
 
-## 屏障与资源转换
+每个 `Build()` 返回内部描述的 const 引用。描述对象可以一直传给工厂，但不要保存悬空引用后再修改临时 builder。
 
-### 保证语义（所有后端）
-- `TransitionImage()` / `TransitionBuffer()`: 记录资源状态转换。Vulkan/DX12 插入管线屏障；DX11/GL 为空操作。
-- `MemoryBarrierFast()`: 轻量级屏障。Vulkan 用 VkMemoryBarrier，GL 用 glMemoryBarrier，DX11/DX12 为空。
+## EasyContext
 
-### 可选语义（仅现代后端）
-- `PipelineBarrier()` 细粒度阶段/访问掩码：仅 Vulkan 提供完整语义。
-- 队列所有权转移：仅 Vulkan 支持。
+`CacaoEasy.h` 提供 `EasyConfig` 和 `EasyContext`。`Create` 枚举第一个适配器，请求一个图形队列，创建 BGRA8 交换链、同步对象和编译器。
 
-### 最佳实践
-始终在改变资源用途前调用 `TransitionImage()`，现代后端需要它，旧后端安全忽略。
+辅助方法有 `BeginFrame`、`EndFrame`、`LoadShader`、`CreateVertexBuffer`、`CreateIndexBuffer`、`CreateStorageBuffer`、`CreateUniformBuffer`、`CreateQuickPipeline`、`ClearAndBeginRendering` 和 `EndRendering`。
 
-## 能力查询系统
+`CreateQuickPipeline` 使用调用方给出的 bindings 和交换链颜色格式，不会自动从 Slang 反射生成布局，也不会关闭默认深度测试。它适合原型，正式渲染应直接使用 Builder。
 
-通过 `Adapter::QueryLimits()` 查询硬件能力：
+## 尚未实现的类型
 
-```cpp
-auto limits = adapter->QueryLimits();
-if (limits.supportsAsyncCompute)
-    // 使用独立计算队列
-if (limits.supportsStorageBufferWriteInGraphics)
-    // 在像素着色器中使用 RWStructuredBuffer
-```
-
-### 关键能力对照
-| 能力 | VK | DX12 | DX11 | GL |
-|-----|-----|------|------|----|
-| 异步计算 | 是* | 是 | 否 | 否 |
-| 传输队列 | 是* | 是 | 否 | 否 |
-| 图形阶段存储缓冲区写入 | 是 | 是 | 否 | 是 |
-| 管线缓存序列化 | 是 | 是 | 否 | 否 |
-
-\* 取决于 GPU 硬件
-
-## 性能预期
-
-| 操作 | VK/DX12 | DX11 | GL |
-|-----|---------|------|----|
-| 命令缓冲区录制 | 原生 GPU 命令列表 | 立即执行 | Lambda 捕获 + 延迟回放 |
-| 资源屏障 | GPU 端管线同步 | 空操作 | 空操作/glMemoryBarrier |
-| 缓冲区映射/刷新 | 持久映射或 staging | Dynamic/Staging 缓冲区 | CPU 影子 + glBufferSubData |
-| 描述符绑定 | DescriptorSet + 根签名 | 槽位绑定 | UBO/SSBO/纹理单元绑定 |
-
-## 原生访问（逃生口）
-
-当 RHI 抽象不够时，可直接访问底层 API：
-
-```cpp
-// 方法1: ExecuteNative - 内联执行原生命令
-cmd->ExecuteNative([](void* nativeHandle) {
-    auto* vkCmd = static_cast<VkCommandBuffer>(nativeHandle);
-    // 直接调用 Vulkan API
-});
-
-// 方法2: GetNativeHandle - 获取原生句柄
-void* handle = cmd->GetNativeHandle();
-
-// 方法3: 后端特定类型转换
-auto* vkQueue = dynamic_cast<VKQueue*>(queue.get());
-if (vkQueue) {
-    vk::Queue nativeQueue = vkQueue->GetHandle();
-}
-```
-
-确保 RHI 永远不会阻止访问底层 GPU API。
-
-## 校验系统
-
-Cacao 在管线和描述符创建时执行硬性校验：
-
-```cpp
-// 校验失败时抛出 std::runtime_error：
-auto pipeline = device->CreateGraphicsPipeline(info);  // 自动校验
-auto layout = device->CreateDescriptorSetLayout(info);  // 校验 StorageBuffer 能力
-
-// 着色器-布局不匹配检测：
-std::string error;
-if (!ShaderCompiler::ValidateShaderAgainstLayout(reflection, layoutInfo, error))
-    std::cerr << "不匹配: " << error << std::endl;
-```
-
-### 校验内容
-| 检查项 | 抛出异常条件 |
-|--------|------------|
-| 颜色附件数量 | 超过 `QueryLimits().maxColorAttachments` |
-| MSAA 采样数 | 超过 `QueryLimits().maxMSAASamples` |
-| 着色器模块 | 任何着色器为空或列表为空 |
-| 管线布局 | Layout 为空 |
-| 片段着色器 StorageBuffer | 后端不支持 `supportsStorageBufferWriteInGraphics` |
-| 着色器绑定类型 | 着色器期望的 DescriptorType 与布局不一致 |
-| SimultaneousUse (GL) | Tier 2 后端不支持可重用命令缓冲区 |
-| BindVertexBuffer 用途 | Buffer 缺少 `VertexBuffer` usage flag |
-| BindIndexBuffer 用途 | Buffer 缺少 `IndexBuffer` usage flag |
-| CopyBufferToImage 转换 | 目标纹理未在复制前转换 |
-| BeginRendering 转换 | 颜色附件未在渲染前转换 |
-
-### 能力驱动的代码
-
-编写一套代码，根据后端能力自动适配：
-
-```cpp
-auto limits = adapter->QueryLimits();
-
-DescriptorSetLayoutCreateInfo layout;
-if (limits.supportsStorageBufferWriteInGraphics) {
-    // Tier 1: 片段着色器中使用 SSBO
-    layout.Bindings.push_back({0, DescriptorType::StorageBuffer, 1, ShaderStage::Fragment});
-} else {
-    // Tier 2: 回退到仅计算着色器使用 SSBO
-    layout.Bindings.push_back({0, DescriptorType::StorageBuffer, 1, ShaderStage::Compute});
-}
-
-if (limits.supportsAsyncCompute) {
-    auto computeQueue = device->GetQueue(QueueType::Compute, 0);
-    // 异步计算
-} else {
-    auto queue = device->GetQueue(QueueType::Graphics, 0);
-    // 回退: 在图形队列执行计算
-}
-```
+`GPUProfiler`、`BindlessDescriptorPool`、`SparseTexture` 和 `ShadingRateImage` 只有虚接口声明。当前 `Device` 不能创建它们，应用代码不应把这些头文件当成可用功能。

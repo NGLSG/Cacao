@@ -1,385 +1,130 @@
-# Cacao Shader Guide
+# Shader Guide
 
-Cacao uses **Slang** as its shader language, providing a single source that compiles to SPIR-V (Vulkan), DXIL (DX12), DXBC (DX11), and GLSL (OpenGL) automatically.
+Cacao compiles Slang `v2026.5.2`. One `.slang` file may contain several entries; call `CompileOrLoad` once per entry and stage.
 
-## Slang Basics
+## Targets
 
-Slang is a shader language with HLSL-compatible syntax and additional features like generics, interfaces, and modules. Cacao's `ShaderCompiler` handles the compilation pipeline.
+| Backend | Output | Default profile |
+|---------|--------|-----------------|
+| Vulkan | SPIR-V | `spirv_1_3` |
+| DirectX12 | DXIL | `sm_6_6` |
+| DirectX11 | DXBC | `sm_5_0` |
+| OpenGL, OpenGLES | GLSL | `glsl_450` |
+| WebGPU | WGSL | none |
+| Metal | MSL | `metal` |
 
-### Shader File Structure
-
-A typical `.slang` shader file:
-
-```hlsl
-// vertex & fragment in one file: my_shader.slang
-
-struct VSInput
-{
-    float3 position : POSITION;
-    float2 texcoord : TEXCOORD0;
-    float3 normal   : NORMAL;
-};
-
-struct VSOutput
-{
-    float4 position : SV_Position;
-    float2 texcoord : TEXCOORD0;
-    float3 worldNormal : NORMAL;
-};
-
-// Resources
-cbuffer SceneData : register(b0, space0)
-{
-    float4x4 viewProjection;
-    float4x4 model;
-    float3 lightDir;
-};
-
-Texture2D albedoTexture : register(t1, space0);
-SamplerState linearSampler : register(s2, space0);
-
-[shader("vertex")]
-VSOutput mainVS(VSInput input)
-{
-    VSOutput output;
-    float4 worldPos = mul(model, float4(input.position, 1.0));
-    output.position = mul(viewProjection, worldPos);
-    output.texcoord = input.texcoord;
-    output.worldNormal = mul((float3x3)model, input.normal);
-    return output;
-}
-
-[shader("fragment")]
-float4 mainPS(VSOutput input) : SV_Target
-{
-    float3 albedo = albedoTexture.Sample(linearSampler, input.texcoord).rgb;
-    float ndotl = max(dot(normalize(input.worldNormal), lightDir), 0.0);
-    return float4(albedo * ndotl, 1.0);
-}
-```
-
-## Compiling Shaders
-
-### Using ShaderCompiler
-
-```cpp
-// Create compiler from instance
-auto compiler = instance->CreateShaderCompiler();
-compiler->SetCacheDirectory("shader_cache");
-
-// Compile vertex shader
-ShaderCreateInfo vsInfo;
-vsInfo.SourcePath = "my_shader.slang";
-vsInfo.EntryPoint = "mainVS";
-vsInfo.Stage = ShaderStage::Vertex;
-auto vertexShader = compiler->CompileOrLoad(device, vsInfo);
-
-// Compile fragment shader
-ShaderCreateInfo fsInfo;
-fsInfo.SourcePath = "my_shader.slang";
-fsInfo.EntryPoint = "mainPS";
-fsInfo.Stage = ShaderStage::Fragment;
-auto fragmentShader = compiler->CompileOrLoad(device, fsInfo);
-```
-
-### ShaderCreateInfo
-
-```cpp
-struct ShaderCreateInfo {
-    std::string SourcePath;          // Path to .slang file
-    std::string EntryPoint = "main"; // Entry point function name
-    ShaderStage Stage;               // Vertex, Fragment, Compute, etc.
-    ShaderDefines Defines;           // Preprocessor defines (map<string, string>)
-    std::string Profile;             // Target profile override
-};
-```
-
-### Shader Stages
-
-```cpp
-enum class ShaderStage : uint32_t {
-    Vertex, Fragment, Compute,
-    Geometry, TessellationControl, TessellationEvaluation,
-    RayGen, RayAnyHit, RayClosestHit, RayMiss, RayIntersection, Callable,
-    Mesh, Task
-};
-```
-
-### Preprocessor Defines
+The Vulkan default remains SPIR-V 1.3 so the Vulkan 1.1 path can load it. A ray-query shader can opt into a newer profile:
 
 ```cpp
 ShaderCreateInfo info;
-info.SourcePath = "my_shader.slang";
+info.SourcePath = "ray_query.slang";
+info.EntryPoint = "mainCS";
+info.Stage = ShaderStage::Compute;
+info.Profile = "spirv_1_4";
+auto shader = compiler->CompileOrLoad(device, info);
+```
+
+Only Vulkan and WebGPU create a one-off session for a non-empty profile. On WebGPU that session emits SPIR-V for the specialized shader; it does not switch Dawn's normal raster path away from WGSL.
+
+## Cache behavior
+
+```cpp
+auto compiler = instance->CreateShaderCompiler();
+compiler->SetCacheDirectory("shader_cache");
+
+ShaderCreateInfo info;
+info.SourcePath = "shader.slang";
 info.EntryPoint = "mainVS";
 info.Stage = ShaderStage::Vertex;
-info.Defines = {
-    {"USE_NORMAL_MAP", "1"},
-    {"MAX_LIGHTS", "16"}
-};
 auto shader = compiler->CompileOrLoad(device, info);
 ```
 
-## Shader Caching
+A hit reads the cached blob and calls `Device::CreateShaderModule`. A miss loads the module, finds the entry, links it, and stores the generated code. A missing file, missing entry, or link error returns null and prints Slang diagnostics.
 
-`CompileOrLoad` automatically caches compiled shader bytecode to disk. On subsequent runs, the cached binary is loaded directly if the source file hasn't changed.
+The key contains source path, entry, profile, stage, backend, Vulkan default-target marker, source timestamp, source size, and every entry in `Defines`.
 
-```cpp
-compiler->SetCacheDirectory("shader_cache_vulkan");
+`Defines` is not sent to the Slang preprocessor. Changing it changes only the cache filename. `PruneCache()` deletes all files in the cache directory.
 
-// First call: compiles and caches
-auto shader = compiler->CompileOrLoad(device, info);
-
-// Subsequent calls: loads from cache
-auto shader2 = compiler->CompileOrLoad(device, info);
-
-// Clean stale entries
-compiler->PruneCache();
-```
-
-The cache key includes: source path, entry point, stage, defines, and backend type.
-
-## Resource Binding
-
-### Uniform Buffers (Constant Buffers)
+## Entries
 
 ```hlsl
-// Slang
-cbuffer PerFrame : register(b0, space0)
-{
-    float4x4 viewProjection;
-    float time;
-};
-```
+[shader("vertex")]
+VSOutput mainVS(VSInput input) { return output; }
 
-```cpp
-// C++ - matches binding 0, set 0
-layout.AddBinding(0, DescriptorType::UniformBuffer, 1, ShaderStage::Vertex);
-```
-
-### Structured Buffers (SSBO)
-
-```hlsl
-// Slang - read-only
-StructuredBuffer<SpriteInstance> sprites : register(t0, space0);
-
-// Slang - read-write
-RWStructuredBuffer<Particle> particles : register(u0, space0);
-```
-
-```cpp
-// C++ - StructuredBuffer maps to StorageBuffer
-layout.AddBinding(0, DescriptorType::StorageBuffer, 1, ShaderStage::Vertex);
-```
-
-### Textures
-
-```hlsl
-// Separate texture and sampler (recommended)
-Texture2D albedoTex : register(t1, space0);
-SamplerState linearSampler : register(s2, space0);
-
-// Usage in shader
-float4 color = albedoTex.Sample(linearSampler, uv);
-```
-
-```cpp
-// C++ - separate bindings
-layout.AddBinding(1, DescriptorType::SampledImage, 1, ShaderStage::Fragment);
-layout.AddBinding(2, DescriptorType::Sampler, 1, ShaderStage::Fragment);
-```
-
-### Storage Images
-
-```hlsl
-RWTexture2D<float4> outputImage : register(u0, space0);
+[shader("fragment")]
+float4 mainPS(VSOutput input) : SV_Target { return float4(input.color, 1); }
 
 [shader("compute")]
 [numthreads(8, 8, 1)]
-void mainCS(uint3 tid : SV_DispatchThreadID)
-{
-    outputImage[tid.xy] = float4(tid.xy / 512.0, 0.0, 1.0);
-}
+void mainCS(uint3 id : SV_DispatchThreadID) {}
 ```
+
+`ShaderStage` also defines geometry, tessellation, ray-tracing, mesh, and task bits. Those bits do not guarantee that the active backend can create such a pipeline.
+
+## Vertex semantics
+
+The default semantic in `AddVertexAttribute` is `TEXCOORD`, with index `UINT32_MAX`. Name every semantic used by Slang:
 
 ```cpp
-layout.AddBinding(0, DescriptorType::StorageImage, 1, ShaderStage::Compute);
+.AddVertexAttribute(0, 0, Format::RG32_FLOAT, 0, "POSITION", 0)
+.AddVertexAttribute(1, 0, Format::RGB32_FLOAT, 8, "COLOR", 0)
 ```
 
-### Register Convention
+Two floats use `RG32_FLOAT`; three floats use `RGB32_FLOAT`.
 
-Slang uses HLSL-style register syntax that maps to Cacao's descriptor types:
+## Bindings
 
-| Register | Cacao DescriptorType | Usage |
-|---|---|---|
-| `b#` | `UniformBuffer` | Constant buffers |
-| `t#` | `SampledImage` or `StorageBuffer` (read-only) | Textures, StructuredBuffer |
-| `u#` | `StorageImage` or `StorageBuffer` (read-write) | UAVs, RWStructuredBuffer |
-| `s#` | `Sampler` | Sampler states |
+The HLSL register number is the Cacao binding. `spaceN` is the descriptor-set number.
 
-The `space#` maps to the descriptor set index.
-
-## Compute Shaders
+| Register | Descriptor | Usual shader object |
+|----------|------------|---------------------|
+| `bN` | `UniformBuffer` | `cbuffer` |
+| `tN` | `SampledImage` or read-only `StorageBuffer` | `Texture2D`, `StructuredBuffer` |
+| `uN` | `StorageImage` or read-write `StorageBuffer` | `RWTexture2D`, `RWStructuredBuffer` |
+| `sN` | `Sampler` | `SamplerState` |
 
 ```hlsl
-// sprite_update.slang
-
-struct SpriteInstance
-{
-    float2 position;
-    float2 scale;
-    float4 uvRect;
-    float4 color;
-    float rotation;
-    float3 _padding;
-};
-
-RWStructuredBuffer<SpriteInstance> sprites : register(u0, space0);
-
-cbuffer UpdateParams : register(b1, space0)
-{
-    float deltaTime;
-    float time;
-    uint spriteCount;
-};
-
-[shader("compute")]
-[numthreads(256, 1, 1)]
-void mainCS(uint3 tid : SV_DispatchThreadID)
-{
-    if (tid.x >= spriteCount) return;
-
-    SpriteInstance s = sprites[tid.x];
-    s.position.x += sin(time + tid.x * 0.01) * deltaTime * 0.1;
-    s.position.y += cos(time + tid.x * 0.02) * deltaTime * 0.1;
-    s.rotation += deltaTime;
-    sprites[tid.x] = s;
-}
+cbuffer Scene : register(b0, space0) { float4x4 modelViewProjection; };
+StructuredBuffer<Particle> particles : register(t1, space0);
+Texture2D albedo : register(t2, space0);
+SamplerState albedoSampler : register(s3, space0);
 ```
 
 ```cpp
-// C++ dispatch
-ShaderCreateInfo csInfo;
-csInfo.Stage = ShaderStage::Compute;
-csInfo.SourcePath = "sprite_update.slang";
-csInfo.EntryPoint = "mainCS";
-auto computeShader = compiler->CompileOrLoad(device, csInfo);
-
-auto computePipeline = device->CreateComputePipeline(
-    ComputePipelineBuilder()
-        .SetShader(computeShader)
-        .SetLayout(computeLayout)
-        .Build());
-
-cmd->BindComputePipeline(computePipeline);
-cmd->BindComputeDescriptorSets(computePipeline, 0, {descSet});
-cmd->Dispatch((spriteCount + 255) / 256, 1, 1);
+DescriptorSetLayoutBuilder()
+    .AddBinding(0, DescriptorType::UniformBuffer, 1, ShaderStage::Vertex)
+    .AddBinding(1, DescriptorType::StorageBuffer, 1, ShaderStage::Vertex)
+    .AddBinding(2, DescriptorType::SampledImage, 1, ShaderStage::Fragment)
+    .AddBinding(3, DescriptorType::Sampler, 1, ShaderStage::Fragment);
 ```
 
-## Vertex-less Rendering (Programmable Pulling)
+`BufferWriteInfo` is ordered as binding, buffer, offset, stride, size, descriptor type, array element. Call `Update()` after the writes and bind the set before drawing.
 
-Cacao supports vertex-less rendering where vertex data is pulled from storage buffers:
+## Reflection helpers
 
-```hlsl
-StructuredBuffer<SpriteInstance> sprites : register(t0, space0);
+`ExtractReflection` reads bindings from a linked Slang program. `CreateLayoutsFromReflection` turns that data into descriptor-layout descriptors, and `ValidateShaderAgainstLayout` compares it with a hand-written layout.
 
-[shader("vertex")]
-VSOutput mainVS(uint vertexID : SV_VertexID, uint instanceID : SV_InstanceID)
-{
-    // 6 vertices per sprite quad (2 triangles)
-    uint quadVertex = vertexID % 6;
-    SpriteInstance sprite = sprites[instanceID];
+`CompileOrLoad` does not call these helpers automatically. Application code creates the descriptor and pipeline layouts explicitly.
 
-    float2 corners[6] = {
-        float2(-0.5, -0.5), float2( 0.5, -0.5), float2( 0.5,  0.5),
-        float2(-0.5, -0.5), float2( 0.5,  0.5), float2(-0.5,  0.5)
-    };
-    // ... transform using sprite data
-}
-```
+## Ray-tracing libraries
+
+Use `CompileLibrary` when several ray-tracing entries must form one shader library:
 
 ```cpp
-// No vertex buffer binding needed!
-cmd->BindGraphicsPipeline(pipeline);
-cmd->BindDescriptorSets(pipeline, 0, {descriptorSet});
-cmd->Draw(6, spriteCount, 0, 0);  // 6 verts per quad, N instances
-```
-
-## Shader Reflection
-
-The compiler provides automatic reflection data for validating shader-layout compatibility:
-
-```cpp
-auto shader = compiler->CompileOrLoad(device, info);
-const auto& reflection = shader->GetReflection();
-
-// Inspect bindings
-for (const auto& binding : reflection.ResourceBindings) {
-    std::cout << "Set " << binding.Set
-              << " Binding " << binding.Binding
-              << " Name: " << binding.Name << std::endl;
-}
-
-// Auto-create descriptor layouts from reflection
-auto layouts = ShaderCompiler::CreateLayoutsFromReflection(reflection);
-
-// Validate layout compatibility
-std::string error;
-if (!ShaderCompiler::ValidateShaderAgainstLayout(reflection, layoutInfo, error)) {
-    std::cerr << "Layout mismatch: " << error << std::endl;
-}
-```
-
-## Ray Tracing Shaders
-
-Ray tracing shaders are compiled as a library with multiple entry points:
-
-```hlsl
-// cornell_box.slang
-
-struct RayPayload { float3 color; float distance; };
-
-[shader("raygeneration")]
-void RayGen()
-{
-    // Generate primary rays
-    RayDesc ray;
-    ray.Origin = cameraPos;
-    ray.Direction = computeRayDir(DispatchRaysIndex().xy, DispatchRaysDimensions().xy);
-    ray.TMin = 0.001;
-    ray.TMax = 10000.0;
-
-    RayPayload payload;
-    TraceRay(accelerationStructure, RAY_FLAG_NONE, 0xFF, 0, 0, 0, ray, payload);
-    outputImage[DispatchRaysIndex().xy] = float4(payload.color, 1.0);
-}
-
-[shader("closesthit")]
-void ClosestHit(inout RayPayload payload, in BuiltInTriangleIntersectionAttributes attr)
-{
-    payload.color = float3(attr.barycentrics, 1.0 - attr.barycentrics.x - attr.barycentrics.y);
-    payload.distance = RayTCurrent();
-}
-
-[shader("miss")]
-void Miss(inout RayPayload payload)
-{
-    payload.color = float3(0.0, 0.0, 0.0);
-    payload.distance = -1.0;
-}
-```
-
-```cpp
-auto rtShader = compiler->CompileLibrary(
+auto library = compiler->CompileLibrary(
     device,
     "cornell_box.slang",
-    {"RayGen", "ClosestHit", "Miss"});
+    {"rayGeneration", "miss", "closestHit"});
 ```
 
-## Cross-Backend Tips
+Pass that library through `RayTracingPipelineCreateInfo`, then create its shader binding table. The Android Cornell test does not use this path; it uses a compute shader and Vulkan ray query.
 
-1. **Use `space` for descriptor sets**: `register(t0, space0)` maps to set 0, binding 0.
-2. **Avoid GLSL-specific features**: Stick to HLSL/Slang syntax for portability.
-3. **Use `[numthreads]`**: Always specify work group size in compute shaders.
-4. **Push constants**: Use Slang's `[[vk::push_constant]]` or keep small constants in a UBO for DX compatibility.
-5. **Samplers and textures**: Use separate `Texture2D` + `SamplerState` instead of combined image samplers for best cross-backend compatibility.
-6. **Row-major matrices**: Be explicit about matrix layout with `row_major` or `column_major` if needed.
+## Matrices
+
+The examples use column-major data and HLSL-style multiplication:
+
+```hlsl
+output.position = mul(modelViewProjection, float4(input.position, 1.0));
+```
+
+If clipping or facing is wrong, check the `mul` argument order, `FrontFace`, and viewport orientation before making backend-specific changes.

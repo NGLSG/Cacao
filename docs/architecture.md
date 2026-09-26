@@ -1,120 +1,123 @@
 # Architecture
 
-## Abstraction Layers
+## Boundaries
 
-```
-┌─────────────────────────────┐
-│        Application          │
-│    (main.cpp / Engine)      │
-├─────────────────────────────┤
-│      Cacao RHI API          │
-│  Instance / Device / Queue  │
-│  Buffer / Texture / Sampler │
-│  DescriptorSet / Pipeline   │
-│  CommandBuffer / Swapchain  │
-│  Synchronization / Query    │
-├──────┬──────┬──────┬────────┤
-│  VK  │ DX12 │ DX11 │   GL   │
-│Backend│Backend│Backend│Backend │
-├──────┴──────┴──────┴────────┤
-│       Slang Compiler        │
-│   (SPIRV/DXIL/DXBC/GLSL)   │
-├─────────────────────────────┤
-│      GPU Hardware           │
-└─────────────────────────────┘
+```text
+Application (main.cpp, demos, tests)
+        |
+include/*.h          virtual interfaces, descriptors, builders
+src/*.cpp            backend dispatch, Slang compilation, shared validation
+src/Impls/<Backend>  backend implementations
+        |
+Vulkan / D3D12 / D3D11 / OpenGL / GLES / Dawn
 ```
 
-## Backend Mapping Table
+`Instance::Create` is the dispatch point. `BackendType::Auto` resolves through compile-time backend availability in `SelectBestBackend()`; it does not read `CACAO_BACKEND`.
 
-| RHI Concept | Vulkan | DX12 | DX11 | OpenGL |
-|-------------|--------|------|------|--------|
-| **Instance** | VkInstance | IDXGIFactory6 | IDXGIFactory1 | GL Context (glad) |
-| **Adapter** | VkPhysicalDevice | IDXGIAdapter4 | IDXGIAdapter1 | GL_RENDERER string |
-| **Device** | VkDevice | ID3D12Device5 | ID3D11Device5 | GL Context |
-| **Queue** | VkQueue | ID3D12CommandQueue | ID3D11DeviceContext | glFinish (implicit) |
-| **CommandBuffer** | VkCommandBuffer | ID3D12GraphicsCommandList | Deferred Context | Lambda list |
-| **Swapchain** | VkSwapchainKHR | IDXGISwapChain4 | IDXGISwapChain | SwapBuffers(HDC) |
-| **Buffer** | VkBuffer + VMA | ID3D12Resource (heap) | ID3D11Buffer | GLuint (glGenBuffers) |
-| **Texture** | VkImage + VMA | ID3D12Resource | ID3D11Texture2D | GLuint (glGenTextures) |
-| **TextureView** | VkImageView | D3D12_CPU_DESCRIPTOR_HANDLE | ID3D11ShaderResourceView | GLuint (same texture) |
-| **Sampler** | VkSampler | D3D12_SAMPLER_DESC | ID3D11SamplerState | GLuint (glGenSamplers) |
-| **DescriptorSetLayout** | VkDescriptorSetLayout | Root Signature params | Binding slot metadata | Binding info |
-| **DescriptorSet** | VkDescriptorSet | Descriptor heap range | Slot bindings | GLBindingGroup |
-| **DescriptorPool** | VkDescriptorPool | Descriptor heap | N/A (returns null) | N/A |
-| **PipelineLayout** | VkPipelineLayout | ID3D12RootSignature | N/A (returns null) | N/A |
-| **GraphicsPipeline** | VkPipeline | ID3D12PipelineState | ID3D11 state objects | GLuint program + state |
-| **ComputePipeline** | VkPipeline | ID3D12PipelineState | ID3D11ComputeShader | GLuint program |
-| **PipelineCache** | VkPipelineCache | ID3D12PipelineLibrary | N/A (empty) | glProgramBinary |
-| **ShaderModule** | VkShaderModule (SPIRV) | DXIL bytecode | DXBC bytecode | GLuint shader (GLSL) |
-| **Synchronization** | VkFence + VkSemaphore | ID3D12Fence | ID3D11Query (event) | GLsync |
-| **TimelineSemaphore** | VkSemaphore (timeline) | ID3D12Fence | Event Query emulation | GLsync map |
-| **QueryPool** | VkQueryPool | ID3D12QueryHeap | ID3D11Query[] | GLuint[] (glGenQueries) |
-| **StagingBuffer** | VMA upload allocation | Upload Heap ring buffer | D3D11_USAGE_STAGING pool | Persistent mapped buffer |
-| **Barrier** | VkPipelineBarrier | D3D12 ResourceBarrier | No-op | glMemoryBarrier |
-| **Present** | vkQueuePresentKHR | IDXGISwapChain::Present | IDXGISwapChain::Present | SwapBuffers |
+Public objects are returned as `Ref<T>`, an alias for `std::shared_ptr<T>`. Applications normally include only `Cacao.hpp`. Native interoperation goes through `CommandBufferEncoder::GetNativeHandle()` and `ExecuteNative()`.
 
-## Resource State Model
+## Ownership
 
+| Object | Created by | Role |
+|--------|------------|------|
+| `Instance` | `Instance::Create` | Owns backend global state |
+| `Adapter` | `EnumerateAdapters` | Describes one physical adapter |
+| `Surface` | `CreateSurface` | Connects an existing window |
+| `Device` | `Adapter::CreateDevice` | Factory for GPU objects |
+| `Queue` | `Device::GetQueue` | Submits recorded work |
+| `Swapchain` | `Device::CreateSwapchain` | Owns back-buffer textures |
+| `ShaderCompiler` | `CreateShaderCompiler` | Owns the Slang session and cache directory |
+| `CommandBufferEncoder` | `CreateCommandBufferEncoder` | Records commands and can return to a pool |
+
+The surface is created before the device because `DeviceCreateInfo::CompatibleSurface` participates in queue selection. Optional device factories return null from the base class unless a backend overrides them.
+
+## Backend mapping
+
+| Cacao | Vulkan | D3D12 | D3D11 | OpenGL/GLES | WebGPU |
+|-------|--------|-------|-------|-------------|--------|
+| Instance | `VkInstance` | DXGI factory | DXGI factory | GL/EGL context | `WGPUInstance` |
+| Adapter | `VkPhysicalDevice` | DXGI adapter | DXGI adapter | GL renderer | `WGPUAdapter` |
+| Device | `VkDevice` | `ID3D12Device` | `ID3D11Device` | current context | `WGPUDevice` |
+| Queue | `VkQueue` | command queue | immediate context | implicit context | `WGPUQueue` |
+| Commands | `VkCommandBuffer` | command list | deferred context | deferred call list | command encoder |
+| Buffer | VMA buffer | D3D12MA resource | `ID3D11Buffer` | buffer object | `WGPUBuffer` |
+| Texture | VMA image | D3D12 resource | `ID3D11Texture2D` | texture/renderbuffer | `WGPUTexture` |
+| Descriptors | descriptor set | descriptor table | slot bindings | binding group | bind group |
+| Layout | pipeline layout | root signature | internal layout | internal layout | bind group layout |
+| Pipeline | `VkPipeline` | PSO | D3D11 state objects | program and state | render pipeline |
+| Shader | SPIR-V | DXIL | DXBC | GLSL | WGSL |
+
+The Metal sources use Metal device, queue, and pipeline objects, but the top-level CMake file does not compile them.
+
+## Frames
+
+1. `WaitForFrame` waits for the previous GPU submission associated with that in-flight slot.
+2. `AcquireNextImage` returns a swapchain image index.
+3. `ResetFrameFence` opens the slot for recording.
+4. `Queue::Submit(cmd, sync, frame)` submits against the in-flight index.
+5. `Swapchain::Present` uses that same in-flight index.
+
+The in-flight count is normally `max(1, imageCount - 1)`. It is not interchangeable with the swapchain image index.
+
+## Resource state
+
+Application code uses `ImageTransition` and `BufferTransition` rather than backend-specific state enums.
+
+| Operation | Transition |
+|-----------|------------|
+| First write to a back buffer | `UndefinedToColorAttachment` |
+| Write after presentation | `PresentToColorAttachment` |
+| Presentation | `ColorAttachmentToPresent` |
+| Texture upload | `UndefinedToTransferDst`, then `TransferDstToShaderRead` |
+| Depth sampling | `UndefinedToDepthAttachment`, then `DepthAttachmentToShaderRead` |
+
+`PipelineBarrier` remains available for explicit stage and subresource control. D3D11, OpenGL, and WebGPU absorb or emulate these calls, but portable code still records them.
+
+## Shader flow
+
+```text
+.slang -> slang::IModule -> linked entry -> ShaderBlob
+       -> Device::CreateShaderModule -> pipeline
 ```
-Undefined ──┬── RenderTarget ──── Present
-            ├── DepthWrite
-            ├── ShaderRead
-            ├── CopySrc ──────── CopyDst
-            └── General
-```
 
-- **Vulkan/DX12**: Explicit state transitions via barriers (GPU-enforced)
-- **DX11/GL**: Implicit state management (driver handles hazards)
-- **RHI rule**: Always call `TransitionImage()` — modern backends need it, legacy backends safely ignore it
+| Backend | Output | Default profile |
+|---------|--------|-----------------|
+| Vulkan | SPIR-V | `spirv_1_3` |
+| D3D12 | DXIL | `sm_6_6` |
+| D3D11 | DXBC | `sm_5_0` |
+| OpenGL and GLES | GLSL | `glsl_450` |
+| WebGPU | WGSL | no default profile |
+| Metal | MSL | `metal`, when a Metal instance exists |
 
-## Command Recording Model
+A non-empty `ShaderCreateInfo::Profile` creates a one-off session for Vulkan and WebGPU. Ray-query shaders use this to request SPIR-V 1.4 without changing the default Vulkan target.
 
-| Backend | Model | Threading |
-|---------|-------|-----------|
-| Vulkan | True GPU command list | Multi-threaded recording, single-threaded submit |
-| DX12 | True GPU command list | Multi-threaded recording, single-threaded submit |
-| DX11 | Immediate/Deferred context | Single-threaded (deferred context for recording) |
-| GL | Lambda capture + deferred replay | Single-threaded, state isolated per Execute() |
+The disk cache key contains source path, entry, stage, profile, backend, source modification time, source size, and `Defines`. `Defines` is not forwarded to the Slang preprocessor. `PruneCache()` removes every file in the cache directory.
 
-## Shader Pipeline
+## Validation and capabilities
 
-```
-.slang file
-    │
-    ▼ (Slang Compiler)
-    ├── Vulkan: SPIR-V 1.3
-    ├── DX12:   DXIL (SM 6.6)
-    ├── DX11:   DXBC (SM 5.0)
-    ├── GL:     GLSL 4.50 (+ Vulkan→GL fixup)
-    ├── Metal:  MSL (planned)
-    └── WebGPU: WGSL (planned)
-```
+`ValidateGraphicsPipeline` rejects missing shaders, a null pipeline layout, too many color attachments, and unsupported MSAA counts. `ValidateDescriptorSetLayout` rejects fragment `StorageBuffer` bindings when `supportsStorageBufferWriteInGraphics` is false.
 
-## Backend Tiers
+These checks do not replace backend validation. Missing descriptor writes, illegal image transitions, and mismatched vertex semantics are still diagnosed by the backend or driver.
 
-| Tier | Backends | Guarantees |
-|------|----------|------------|
-| **Tier 1** (Full) | Vulkan, DX12 | All RHI features, explicit barriers, multi-queue, pipeline cache, async compute, StorageBuffer RW in all stages |
-| **Tier 2** (Compatible) | DX11, OpenGL, GLES | Core rendering features, single queue, implicit barriers, some features return nullptr/no-op |
+| Capability | Vulkan | D3D12 | D3D11 | GL/GLES | WebGPU |
+|------------|--------|-------|-------|---------|--------|
+| Raster and compute | yes | yes | yes | yes | yes |
+| Explicit barriers | yes | yes | driver | driver | implementation |
+| Multiple queues | device dependent | device dependent | no | no | one queue |
+| Query pool | yes | yes | yes | yes | base null |
+| Timeline semaphore | when supported | yes | emulated | emulated | base null |
+| Ray pipeline and SBT | when supported | when supported | no | no | no |
+| Mesh dispatch | when supported | when supported | no-op | no-op | no-op |
+| Indirect draw count | when supported | when supported | no-op | no-op | no-op |
 
-### Tier 1 Guarantees
-- True GPU command lists with multi-threaded recording
-- Explicit resource state transitions (barriers enforced)
-- Multiple command queues (graphics + compute + transfer)
-- Pipeline cache serialization
-- StorageBuffer read/write in all shader stages
-- Descriptor set / pipeline layout with full binding validation
-- Timeline semaphores with native GPU support
+Use `IsFeatureSupported` and `QueryLimits()` for runtime decisions. An Android Vulkan 1.3 device may expose ray query without exposing a ray-tracing pipeline.
 
-### Tier 2 Limitations
-- Command buffers are emulated (DX11: immediate context, GL: lambda replay)
-- Barriers are no-op (driver manages hazards)
-- Single command queue only
-- No pipeline cache serialization
-- StorageBuffer may be read-only in vertex/fragment stages (DX11)
-- PipelineLayout returns nullptr (not needed)
-- Timeline semaphores emulated via event queries / GL sync
+## Declarations without implementations
 
-GL-specific shader fixups applied in `GLShaderModule`:
-- `gl_VertexIndex` → `gl_VertexID`
-- `gl_InstanceIndex` → `gl_InstanceID`
+`GPUProfiler`, `BindlessDescriptorPool`, `SparseTexture`, and `ShadingRateImage` are header-only interfaces. `Device` has no factory for them, and there is no source implementation under `src/`.
+
+## C API and build integration
+
+`src/CacaoC.cpp` wraps the C++ objects in opaque pointers defined by `include/CacaoC.h`. It does not contain a separate renderer. Every C creation call has a matching destruction call because the wrapper owns a `shared_ptr`.
+
+A new backend is integrated only when its sources are added to CMake, its public `CACAO_BACKEND_*` macro is defined, and a case is added to `Instance::Create`. Metal currently has the third piece in source form but neither of the CMake pieces.

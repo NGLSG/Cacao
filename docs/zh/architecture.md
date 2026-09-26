@@ -1,108 +1,134 @@
 # 架构设计
 
-## 抽象层次
+## 代码边界
 
-```
-┌─────────────────────────────┐
-│        应用层                │
-│    (main.cpp / 引擎)         │
-├─────────────────────────────┤
-│      Cacao RHI API          │
-│  Instance / Device / Queue  │
-│  Buffer / Texture / Sampler │
-│  DescriptorSet / Pipeline   │
-│  CommandBuffer / Swapchain  │
-│  Synchronization / Query    │
-├──────┬──────┬──────┬────────┤
-│  VK  │ DX12 │ DX11 │   GL   │
-│ 后端  │ 后端  │ 后端  │  后端   │
-├──────┴──────┴──────┴────────┤
-│       Slang 编译器           │
-│   (SPIRV/DXIL/DXBC/GLSL)   │
-├─────────────────────────────┤
-│       GPU 硬件               │
-└─────────────────────────────┘
+```text
+应用（main.cpp、demos、tests）
+        |
+include/*.h          公共虚接口、创建描述和 Builder
+src/*.cpp            Instance 分发、着色器编译、公共验证
+src/Impls/<Backend>  后端实现
+        |
+Vulkan / D3D12 / D3D11 / OpenGL / GLES / Dawn
 ```
 
-## 后端映射表
+`Instance::Create` 是后端分发点。它读取 `InstanceCreateInfo::type`，创建对应实例。`BackendType::Auto` 由 `SelectBestBackend()` 在编译期可用后端中选择，不读取 `CACAO_BACKEND`。
 
-| RHI 概念 | Vulkan | DX12 | DX11 | OpenGL |
-|----------|--------|------|------|--------|
-| **实例** | VkInstance | IDXGIFactory6 | IDXGIFactory1 | GL 上下文 (glad) |
-| **适配器** | VkPhysicalDevice | IDXGIAdapter4 | IDXGIAdapter1 | GL_RENDERER 字符串 |
-| **设备** | VkDevice | ID3D12Device5 | ID3D11Device5 | GL 上下文 |
-| **队列** | VkQueue | ID3D12CommandQueue | ID3D11DeviceContext | glFinish (隐式) |
-| **命令缓冲区** | VkCommandBuffer | ID3D12GraphicsCommandList | 延迟上下文 | Lambda 列表 |
-| **交换链** | VkSwapchainKHR | IDXGISwapChain4 | IDXGISwapChain | SwapBuffers(HDC) |
-| **缓冲区** | VkBuffer + VMA | ID3D12Resource | ID3D11Buffer | GLuint |
-| **纹理** | VkImage + VMA | ID3D12Resource | ID3D11Texture2D | GLuint |
-| **纹理视图** | VkImageView | D3D12 描述符句柄 | ID3D11ShaderResourceView | GLuint (共用) |
-| **采样器** | VkSampler | D3D12_SAMPLER_DESC | ID3D11SamplerState | GLuint |
-| **描述符集布局** | VkDescriptorSetLayout | 根签名参数 | 绑定槽位元数据 | 绑定信息 |
-| **描述符集** | VkDescriptorSet | 描述符堆范围 | 槽位绑定 | GLBindingGroup |
-| **管线布局** | VkPipelineLayout | ID3D12RootSignature | 无 | 无 |
-| **图形管线** | VkPipeline | ID3D12PipelineState | ID3D11 状态对象组合 | GLuint program + 状态 |
-| **管线缓存** | VkPipelineCache | ID3D12PipelineLibrary | 无 | glProgramBinary |
-| **着色器模块** | VkShaderModule (SPIRV) | DXIL 字节码 | DXBC 字节码 | GLuint shader (GLSL) |
-| **同步** | VkFence + VkSemaphore | ID3D12Fence | ID3D11Query (事件) | GLsync |
-| **查询池** | VkQueryPool | ID3D12QueryHeap | ID3D11Query[] | GLuint[] |
-| **暂存缓冲区** | VMA 上传分配 | Upload Heap 环形缓冲 | STAGING 缓冲池 | 持久映射缓冲 |
-| **屏障** | VkPipelineBarrier | D3D12 ResourceBarrier | 空操作 | glMemoryBarrier |
+公共对象使用 `Ref<T>`，定义是 `std::shared_ptr<T>`。应用通常只包含 `Cacao.hpp`。需要原生互操作时，`CommandBufferEncoder` 提供 `GetNativeHandle()` 和 `ExecuteNative()`。
 
-## 资源状态模型
+## 所有权
 
-- **Vulkan/DX12**: 显式状态转换（GPU 强制）
-- **DX11/GL**: 隐式状态管理（驱动处理冲突）
-- **RHI 规则**: 始终调用 `TransitionImage()` — 现代后端需要，旧后端安全忽略
+| 对象 | 创建者 | 说明 |
+|------|--------|------|
+| `Instance` | `Instance::Create` | 持有后端全局对象 |
+| `Adapter` | `Instance::EnumerateAdapters` | 描述物理适配器 |
+| `Surface` | `Instance::CreateSurface` | 保存窗口系统连接 |
+| `Device` | `Adapter::CreateDevice` | GPU 对象工厂 |
+| `Queue` | `Device::GetQueue` | 按创建时的队列请求获取 |
+| `Swapchain` | `Device::CreateSwapchain` | 持有后缓冲纹理 |
+| `ShaderCompiler` | `Instance::CreateShaderCompiler` | 持有 Slang session 和缓存目录 |
+| `CommandBufferEncoder` | `Device::CreateCommandBufferEncoder` | 可归还到设备的命令池 |
 
-## 命令录制模型
+Surface 先于 Device 创建，因为 `DeviceCreateInfo::CompatibleSurface` 参与队列族选择。可选工厂在 `Device` 基类中默认返回空指针，包括查询池、时间线信号量、加速结构、光追管线和 Shader Binding Table。
 
-| 后端 | 模型 | 线程安全 |
-|------|------|---------|
-| Vulkan | 真正 GPU 命令列表 | 多线程录制，单线程提交 |
-| DX12 | 真正 GPU 命令列表 | 多线程录制，单线程提交 |
-| DX11 | 立即/延迟上下文 | 单线程 |
-| GL | Lambda 捕获 + 延迟回放 | 单线程，Execute() 前后状态隔离 |
+## 后端映射
 
-## 着色器管线
+| Cacao | Vulkan | D3D12 | D3D11 | OpenGL/GLES | WebGPU |
+|-------|--------|-------|-------|-------------|--------|
+| Instance | `VkInstance` | DXGI Factory | DXGI Factory | GL/EGL 上下文 | `WGPUInstance` |
+| Adapter | `VkPhysicalDevice` | DXGI Adapter | DXGI Adapter | GL renderer | `WGPUAdapter` |
+| Device | `VkDevice` | `ID3D12Device` | `ID3D11Device` | 当前上下文 | `WGPUDevice` |
+| Queue | `VkQueue` | Command Queue | Immediate Context | 隐式上下文队列 | `WGPUQueue` |
+| Command encoder | `VkCommandBuffer` | Graphics Command List | Deferred Context | 延迟调用列表 | Command Encoder |
+| Buffer | `VkBuffer` + VMA | Resource + D3D12MA | `ID3D11Buffer` | buffer object | `WGPUBuffer` |
+| Texture | `VkImage` + VMA | Resource | `ID3D11Texture2D` | texture/renderbuffer | `WGPUTexture` |
+| Descriptor set | `VkDescriptorSet` | descriptor table | 槽位绑定 | binding group | bind group |
+| Pipeline layout | `VkPipelineLayout` | root signature | 内部布局 | 内部布局 | bind group layout |
+| Graphics pipeline | `VkPipeline` | PSO | D3D11 状态组合 | program 与状态 | render pipeline |
+| Shader | SPIR-V | DXIL | DXBC | GLSL | WGSL |
 
+`src/Impls/Metal` 使用 Metal device、command queue 和 render pipeline state。顶层 CMake 没有 `CACAO_BACKEND_METAL`，这些 `.mm` 文件当前不进入构建。
+
+## 帧同步
+
+1. `Synchronization::WaitForFrame` 等待该飞行帧之前提交的 GPU 工作。
+2. `Swapchain::AcquireNextImage` 返回可写入的后缓冲索引。
+3. `ResetFrameFence` 后记录命令。
+4. `Queue::Submit(cmd, sync, frame)` 提交该飞行帧。
+5. `Swapchain::Present` 使用同一个飞行帧索引。
+
+飞行帧数量是 CPU 可以提前记录的帧数，通常为 `max(1, imageCount - 1)`。它不是交换链图像索引，两者不能混用。
+
+## 资源状态
+
+常用代码使用 `ImageTransition` 和 `BufferTransition`，不直接填写 Vulkan access mask 或 D3D12 resource state。
+
+| 场景 | 调用 |
+|------|------|
+| 首帧写入后缓冲 | `UndefinedToColorAttachment` |
+| 后续帧写入后缓冲 | `PresentToColorAttachment` |
+| 呈现 | `ColorAttachmentToPresent` |
+| 纹理上传 | `UndefinedToTransferDst`，复制后 `TransferDstToShaderRead` |
+| 深度附件 | `UndefinedToDepthAttachment`，采样前 `DepthAttachmentToShaderRead` |
+
+需要更细的范围时使用 `PipelineBarrier`。D3D11、OpenGL 和 WebGPU 由驱动或实现消化这些转换，应用层仍保持同一调用序列。
+
+## 着色器数据流
+
+```text
+.slang
+  -> slang::IModule
+  -> 指定入口的 linked program
+  -> ShaderBlob
+  -> Device::CreateShaderModule
+  -> GraphicsPipeline 或 ComputePipeline
 ```
-.slang 文件
-    │
-    ▼ (Slang 编译器)
-    ├── Vulkan: SPIR-V 1.3
-    ├── DX12:   DXIL (SM 6.6)
-    ├── DX11:   DXBC (SM 5.0)
-    ├── GL:     GLSL 4.50 (+ Vulkan→GL 修正)
-    ├── Metal:  MSL (计划中)
-    └── WebGPU: WGSL (计划中)
-```
 
-## 后端分级
+| 后端 | Slang 格式 | 默认 profile |
+|------|------------|--------------|
+| Vulkan | SPIR-V | `spirv_1_3` |
+| D3D12 | DXIL | `sm_6_6` |
+| D3D11 | DXBC | `sm_5_0` |
+| OpenGL、OpenGL ES | GLSL | `glsl_450` |
+| WebGPU | WGSL | 不设置默认 profile |
+| Metal | MSL | `metal`，仅当 Metal 实例被创建 |
 
-| 等级 | 后端 | 保证 |
-|------|------|------|
-| **Tier 1** (完整) | Vulkan, DX12 | 所有 RHI 特性、显式屏障、多队列、管线缓存、异步计算、所有阶段 StorageBuffer 读写 |
-| **Tier 2** (兼容) | DX11, OpenGL, GLES | 核心渲染特性、单队列、隐式屏障、部分特性返回 nullptr/空操作 |
+Vulkan 与 WebGPU 可以在 `ShaderCreateInfo::Profile` 中请求一次性 profile。ray query 用它选择 SPIR-V 1.4，不影响普通着色器的默认目标。
 
-### Tier 1 保证
-- 真正 GPU 命令列表，多线程录制
-- 显式资源状态转换（GPU 强制屏障）
-- 多命令队列（图形+计算+传输）
-- 管线缓存序列化
-- 所有着色器阶段 StorageBuffer 读写
-- 完整的描述符集/管线布局绑定校验
-- 原生 Timeline Semaphore
+缓存键包含源路径、入口、阶段、profile、后端、源文件修改时间、源文件大小和 `Defines`。`Defines` 当前不传给 Slang 预处理器。`PruneCache()` 会删除缓存目录中的所有文件，不是按时间清理。
 
-### Tier 2 限制
-- 命令缓冲区为模拟（DX11: 立即上下文，GL: lambda 回放）
-- 屏障为空操作（驱动管理冲突）
-- 仅单命令队列
-- 无管线缓存序列化
-- StorageBuffer 在顶点/片段阶段可能只读（DX11）
-- PipelineLayout 返回 nullptr
-- Timeline Semaphore 通过事件查询/GL sync 模拟
+## 验证与功能
 
-GL 着色器特殊修正（在 GLShaderModule 中执行）：
-- `gl_VertexIndex` → `gl_VertexID`
-- `gl_InstanceIndex` → `gl_InstanceID`
+`ValidateGraphicsPipeline` 拒绝空着色器、空 pipeline layout、超出限制的颜色附件数量和 MSAA 样本数。`ValidateDescriptorSetLayout` 在设备不支持图形阶段写入时，拒绝片段着色器上的 `StorageBuffer`。
+
+这不是完整的 GPU 状态跟踪。错误的资源转换、遗漏的描述符和语义名不匹配仍由后端验证层或驱动报告。
+
+| 能力 | Vulkan | D3D12 | D3D11 | OpenGL/GLES | WebGPU |
+|------|--------|-------|-------|-------------|--------|
+| 光栅化与计算 | 是 | 是 | 是 | 是 | 是 |
+| 显式 barrier | 是 | 是 | 驱动处理 | 驱动处理 | 实现内部处理 |
+| 多队列 | 取决于设备和请求 | 取决于设备和请求 | 否 | 否 | 单队列 |
+| 查询池 | 是 | 是 | 是 | 是 | 默认空 |
+| 时间线信号量 | 设备支持时 | 是 | 仿真 | 仿真 | 默认空 |
+| 光追管线与 SBT | 设备支持时 | 设备支持时 | 否 | 否 | 否 |
+| Mesh shader dispatch | 设备支持时 | 设备支持时 | 空实现 | 空实现 | 空实现 |
+| Indirect draw count | 设备支持时 | 设备支持时 | 空实现 | 空实现 | 空实现 |
+
+功能判断使用 `Adapter::IsFeatureSupported` 和 `QueryLimits()`。Android 设备可能只有 Vulkan 1.1、可能支持 ray query，也可能没有光追管线。
+
+## 未接入的声明
+
+以下类型只有头文件，没有 `src/` 实现，也没有 `Device` 工厂：
+
+- `GPUProfiler`
+- `BindlessDescriptorPool`
+- `SparseTexture`
+- `ShadingRateImage`
+
+`InstanceFeature::BindlessDescriptors` 只是实例特性枚举，不会创建 bindless 资源池。
+
+## C API 与构建
+
+`include/CacaoC.h` 和 `src/CacaoC.cpp` 用 `shared_ptr` 包装公共 C++ 对象。C API 不实现独立后端，C 侧必须调用对应销毁函数释放包装指针。
+
+构建开关是 `CACAO_BACKEND_VULKAN`、`CACAO_BACKEND_D3D12`、`CACAO_BACKEND_D3D11`、`CACAO_BACKEND_OPENGL`、`CACAO_BACKEND_OPENGLES` 和 `CACAO_BACKEND_WEBGPU`。对应的 `CACAO_BACKEND_*` 宏由 CMake 公开到依赖目标。新增后端需要源码、`Instance::Create` 分支和 CMake 源文件列表三处同时接入。

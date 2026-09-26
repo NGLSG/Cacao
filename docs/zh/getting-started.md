@@ -1,187 +1,95 @@
 # 快速入门
 
-## 环境要求
+Cacao 是 C++20 RHI。应用代码通过 `Instance`、`Device`、`Swapchain`、资源和 `CommandBufferEncoder` 渲染，后端在编译期选入。
 
-- **C++ 20** 编译器 (MSVC 2022+, GCC 13+, Clang 16+)
-- **CMake 4.0+**
-- **Vulkan SDK 1.3+ 头文件**（构建 Vulkan 后端）；运行时最低要求 Vulkan 1.1 加载器和物理设备
-- **Windows SDK** (DX12/DX11 后端)
-- **Xcode** (可选, Metal 后端, macOS/iOS)
-- **Dawn 或 wgpu-native** (可选, WebGPU 后端)
-- **Python 3** (OpenGL glad 加载器生成)
+## 环境
 
-## 构建
+- CMake 4.0 或更新版本，以及支持 C++20 的编译器。
+- 可访问 GitHub，用于通过 CPM 获取 Slang `v2026.5.2`。
+- Vulkan 后端需要 Vulkan SDK 和 `vulkan/vulkan.hpp`。必要时设置 `VULKAN_HEADERS_ROOT`。
+- D3D11 与 D3D12 只在 Windows 上默认开启，并需要 Windows SDK。
+- WebGPU 当前下载的是 Windows x64 Dawn 预编译包。
+- OpenGL 使用仓库内的 `third_party/glad`，不需要 Python 重新生成。
 
-```bash
-git clone <repo-url> Cacao && cd Cacao
-mkdir build && cd build
-cmake .. \
-  -DCACAO_BACKEND_VULKAN=ON \
-  -DCACAO_BACKEND_D3D12=ON \
-  -DCACAO_BACKEND_D3D11=ON \
-  -DCACAO_BACKEND_OPENGL=ON
-cmake --build . --target Test -j
+## 配置和构建
+
+```powershell
+cmake -S . -B cmake-build-debug -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build cmake-build-debug --target HelloTriangle
 ```
 
-Slang 着色器编译器通过 CPM 自动下载。
+非 Windows 平台会默认关闭 D3D11/D3D12。要关闭体积较大的 WebGPU 依赖，加入 `-DCACAO_BACKEND_WEBGPU=OFF`。OpenGL 和 OpenGL ES 默认关闭，分别用 `CACAO_BACKEND_OPENGL` 与 `CACAO_BACKEND_OPENGLES` 开启。
 
-## 运行
+Android 同时启用 Vulkan 与 GLES 的构建、安装和日志检查命令写在 [tests/android/README.md](../../tests/android/README.md)。
 
-通过环境变量选择后端:
+## 运行哪个程序
 
-```bash
-# CMD
-set CACAO_BACKEND=d3d12
-Test.exe
+`Test` 是唯一读取 `CACAO_BACKEND` 的桌面程序：
 
-# PowerShell
 $env:CACAO_BACKEND = "vulkan"
-.\Test.exe
+.\cmake-build-debug\Test.exe
 ```
 
-支持: `vulkan`, `d3d12`, `dx12`, `d3d11`, `dx11`, `opengl`, `gl`, `metal`, `webgpu`
+```powershell
+可用字符串是 `vulkan`、`vk`、`d3d12`、`dx12`、`directx12`、`d3d11`、`dx11`、`directx11`、`opengl`、`gl`、`opengles`、`gles`。根目录的 `Test` 不识别 `metal` 或 `webgpu`。
 
-## 快速上手（EasyWrapper）
+`HelloTriangle`、`Scene3D`、`TexturedQuad`、`ComputeDemo`、`ShadowMap` 和 `CornellBox` 当前都在源码中把后端设为 `BackendType::DirectX12`。修改枚举前，目标后端必须已经由对应的 `CACAO_BACKEND_*` 选项编进库。
 
-使用 `CacaoEasy.h` 快速原型开发：
+## 五个核心对象
+
+| 对象 | 职责 |
+|------|------|
+| `Instance` | 初始化后端、枚举适配器、创建 Surface 和 ShaderCompiler |
+| `Adapter` | 描述物理 GPU，查询功能和限制，创建逻辑设备 |
+| `Device` | 创建队列、交换链、资源、描述符、管线和命令编码器 |
+| `CommandBufferEncoder` | 记录绘制、计算、复制和资源状态转换 |
+| `Swapchain` | 获取后缓冲并呈现 |
+
+推荐的初始化顺序是 `Instance::Create`、`EnumerateAdapters`、`CreateSurface`、`Adapter::CreateDevice`、`Device::CreateSwapchain`。Surface 要在 Device 之前创建，因为 `DeviceCreateInfo::CompatibleSurface` 会影响队列选择。
+
+## 头文件选择
+
+普通 C++ 代码包含 `Cacao.hpp`。需要 `EasyContext` 时另外包含 `CacaoEasy.h`，它没有被总头文件包含。C 语言调用使用 `CacaoC.h`。
+
+`EasyContext::Create` 使用 `BackendType::Auto`、两帧以上的交换链同步，并提供着色器加载、动态缓冲和简单管线辅助方法。它适合原型，但不能替代对描述符、资源状态和后端能力的理解。
+
+## 下一篇
+
+按调用顺序实现三角形见 [教程](tutorial.md)。对象字段和工厂方法见 [API 参考](api-reference.md)。着色器寄存器与后端字节码见 [着色器指南](shader-guide.md)。
+
+## 最小循环
 
 ```cpp
-#include "CacaoEasy.h"
-using namespace Cacao;
+auto cmd = device->CreateCommandBufferEncoder();
+cmd->Begin();
+auto backBuffer = swapchain->GetBackBuffer(imageIndex);
+cmd->TransitionImage(backBuffer, ImageTransition::UndefinedToColorAttachment);
 
-int main() {
-    // 1. 创建上下文（自动选择最佳后端）
-    auto ctx = EasyContext::Create({
-        .appName = "MyApp",
-        .width = 1280, .height = 720,
-        .windowHandle = {.hWnd = hwnd, .hInst = hInstance}
-    });
+RenderingInfo rendering;
+rendering.RenderArea = {0, 0, extent.width, extent.height};
+RenderingAttachmentInfo color;
+color.Texture = backBuffer;
+color.LoadOp = AttachmentLoadOp::Clear;
+color.ClearValue = ClearValue::ColorFloat(0.0f, 0.0f, 0.0f, 1.0f);
+rendering.ColorAttachments = {color};
 
-    // 2. 一行创建管线
-    auto qp = ctx->CreateQuickPipeline("sprite.slang", "mainVS", "mainPS", {
-        {0, DescriptorType::StorageBuffer, 1, ShaderStage::Vertex},
-        {1, DescriptorType::SampledImage, 1, ShaderStage::Fragment},
-        {2, DescriptorType::Sampler, 1, ShaderStage::Fragment}
-    });
-
-    // 3. 创建缓冲区
-    auto spriteBuffer = ctx->CreateStorageBuffer(spriteDataSize, spriteData);
-
-    // 4. 渲染循环
-    while (running) {
-        auto cmd = ctx->BeginFrame();
-
-        ctx->ClearAndBeginRendering(cmd, 0.1f, 0.1f, 0.2f);
-        cmd->BindGraphicsPipeline(qp.pipeline);
-        cmd->Draw(6, spriteCount, 0, 0);
-        ctx->EndRendering(cmd);
-
-        ctx->EndFrame(cmd);
-    }
-}
+cmd->BeginRendering(rendering);
+cmd->BindGraphicsPipeline(pipeline);
+cmd->Draw(3, 1, 0, 0);
+cmd->EndRendering();
+cmd->TransitionImage(backBuffer, ImageTransition::ColorAttachmentToPresent);
+cmd->End();
+queue->Submit(cmd, sync, frame);
+swapchain->Present(queue, sync, frame);
 ```
 
-`EasyContext` 自动处理：后端选择、设备/交换链创建、同步、着色器编译、帧索引管理、资源转换、视口/裁剪设置。
+没有深度附件时，创建管线还要调用 `.SetDepthTest(false, false)`。默认状态会启用深度测试。
 
-## 最简三角形（EasyWrapper）
+## 一致性测试
 
-```cpp
-#include "CacaoEasy.h"
-using namespace Cacao;
-
-// triangle.slang:
-// [shader("vertex")]
-// float4 mainVS(uint vid : SV_VertexID) : SV_Position {
-//     float2 positions[3] = {float2(0, 0.5), float2(-0.5, -0.5), float2(0.5, -0.5)};
-//     return float4(positions[vid], 0, 1);
-// }
-// [shader("fragment")]
-// float4 mainPS() : SV_Target { return float4(1, 0.5, 0, 1); }
-
-int main() {
-    auto ctx = EasyContext::Create({.width=800, .height=600, .windowHandle=hwnd});
-    auto qp = ctx->CreateQuickPipeline("triangle.slang");
-
-    while (running) {
-        auto cmd = ctx->BeginFrame();
-        ctx->ClearAndBeginRendering(cmd, 0, 0, 0);
-        cmd->BindGraphicsPipeline(qp.pipeline);
-        cmd->Draw(3, 1, 0, 0);
-        ctx->EndRendering(cmd);
-        ctx->EndFrame(cmd);
-    }
-}
+```powershell
+cmake --build cmake-build-debug --target ConformanceTest
+ctest --test-dir cmake-build-debug -R ConformanceTest --output-on-failure
 ```
 
-10 行 C++ 代码，在任意后端渲染一个三角形。
-
-## 第一个三角形（底层 API）
-
-```cpp
-#include "Cacao.hpp"
-using namespace Cacao;
-
-int main() {
-    // 1. 创建实例
-    InstanceCreateInfo ici;
-    ici.type = BackendType::DirectX12;
-    ici.applicationName = "MyApp";
-    auto instance = Instance::Create(ici);
-
-    // 2. 选择 GPU
-    auto adapter = instance->EnumerateAdapters().front();
-
-    // 3. 创建设备
-    DeviceCreateInfo dci;
-    dci.QueueRequests = {{QueueType::Graphics, 1, 1.0f}};
-    auto device = adapter->CreateDevice(dci);
-
-    // 4. 创建交换链 (需要窗口句柄)
-    auto surface = instance->CreateSurface(windowHandle);
-    auto swapchain = device->CreateSwapchain(
-        SwapchainBuilder()
-        .SetExtent(1280, 720)
-        .SetFormat(Format::BGRA8_UNORM)
-        .SetSurface(surface)
-        .Build());
-
-    // 5. 编译着色器 (Slang)
-    auto compiler = instance->CreateShaderCompiler();
-    ShaderCreateInfo sci;
-    sci.SourcePath = "triangle.slang";
-    sci.EntryPoint = "mainVS";
-    sci.Stage = ShaderStage::Vertex;
-    auto vs = compiler->CompileOrLoad(device, sci);
-    sci.EntryPoint = "mainPS";
-    sci.Stage = ShaderStage::Fragment;
-    auto ps = compiler->CompileOrLoad(device, sci);
-
-    // 6. 创建管线
-    auto pipeline = device->CreateGraphicsPipeline(
-        GraphicsPipelineBuilder()
-        .SetShaders({vs, ps})
-        .SetTopology(PrimitiveTopology::TriangleList)
-        .AddColorFormat(swapchain->GetFormat())
-        .Build());
-
-    // 7. 渲染循环
-    auto cmd = device->CreateCommandBufferEncoder();
-    auto queue = device->GetQueue(QueueType::Graphics, 0);
-    auto sync = device->CreateSynchronization(swapchain->GetImageCount());
-
-    while (running) {
-        sync->WaitForFrame(frame);
-        int imageIndex;
-        swapchain->AcquireNextImage(sync, frame, imageIndex);
-
-        cmd->Reset(); cmd->Begin({true});
-        // ... 录制命令 ...
-        cmd->Draw(3, 1, 0, 0);
-        cmd->End();
-
-        queue->Submit(cmd, sync, frame);
-        swapchain->Present(queue, sync, frame);
-        frame = (frame + 1) % swapchain->GetImageCount();
-    }
-}
-```
+该测试当前只运行 Vulkan。测试失败时先确认 Vulkan SDK、驱动和 `VULKAN_HEADERS_ROOT`，不要把它的结果解释成所有后端都已通过。
