@@ -87,7 +87,15 @@ namespace Cacao
         uint32_t BaseArrayLayer = 0;
         uint32_t LayerCount = 1;
         ImageAspectFlags AspectMask = ImageAspectFlags::Color;
+        /**
+         * @brief 返回覆盖全部 mip 和数组层的子资源范围。
+         * @brief Returns a subresource range covering every mip and array layer.
+         */
         static ImageSubresourceRange All() { return {0, UINT32_MAX, 0, UINT32_MAX}; }
+        /**
+         * @brief 返回只覆盖第 0 级 mip 的子资源范围。
+         * @brief Returns a subresource range covering only mip level 0.
+         */
         static ImageSubresourceRange Mip0() { return {0, 1, 0, UINT32_MAX}; }
     };
     struct CMemoryBarrier

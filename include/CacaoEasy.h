@@ -31,6 +31,10 @@ namespace Cacao
         NativeWindowHandle windowHandle;
     };
 
+    /**
+     * @brief 聚合实例、设备和交换链的简易渲染上下文。
+     * @brief A convenience rendering context that owns the instance, device, and swapchain setup.
+     */
     class CACAO_API EasyContext
     {
     public:
@@ -48,6 +52,10 @@ namespace Cacao
         uint32_t imageIndex = 0;
         uint32_t framesInFlight = 2;
 
+        /**
+         * @brief 按配置创建实例、设备、表面、交换链和着色器编译器。
+         * @brief Creates the instance, device, surface, swapchain, and shader compiler from the configuration.
+         */
         static Ref<EasyContext> Create(const EasyConfig& config)
         {
             auto ctx = std::make_shared<EasyContext>();
@@ -86,6 +94,10 @@ namespace Cacao
             return ctx;
         }
 
+        /**
+         * @brief 等待当前帧、获取交换链图像并开始记录命令。
+         * @brief Waits for the current frame, acquires a swapchain image, and begins command recording.
+         */
         Ref<CommandBufferEncoder> BeginFrame()
         {
             sync->WaitForFrame(frameIndex);
@@ -99,6 +111,10 @@ namespace Cacao
             return cmd;
         }
 
+        /**
+         * @brief 结束命令记录、提交并呈现，然后前进到下一帧。
+         * @brief Ends recording, submits and presents, then advances to the next frame.
+         */
         void EndFrame(const Ref<CommandBufferEncoder>& cmd)
         {
             cmd->End();
@@ -107,6 +123,10 @@ namespace Cacao
             frameIndex = (frameIndex + 1) % framesInFlight;
         }
 
+        /**
+         * @brief 编译或加载指定入口点和阶段的着色器。
+         * @brief Compiles or loads a shader for the requested entry point and stage.
+         */
         Ref<ShaderModule> LoadShader(const std::string& path, const std::string& entry, ShaderStage stage)
         {
             ShaderCreateInfo sci;
@@ -116,6 +136,10 @@ namespace Cacao
             return compiler->CompileOrLoad(device, sci);
         }
 
+        /**
+         * @brief 创建顶点缓冲，并在提供数据时写入初始内容。
+         * @brief Creates a vertex buffer and writes initial data when provided.
+         */
         Ref<Buffer> CreateVertexBuffer(uint64_t size, const void* data = nullptr)
         {
             auto buf = device->CreateBuffer(
@@ -133,6 +157,10 @@ namespace Cacao
             return buf;
         }
 
+        /**
+         * @brief 创建索引缓冲，并在提供数据时写入初始内容。
+         * @brief Creates an index buffer and writes initial data when provided.
+         */
         Ref<Buffer> CreateIndexBuffer(uint64_t size, const void* data = nullptr)
         {
             auto buf = device->CreateBuffer(
@@ -150,6 +178,10 @@ namespace Cacao
             return buf;
         }
 
+        /**
+         * @brief 创建存储缓冲，并在提供数据时写入初始内容。
+         * @brief Creates a storage buffer and writes initial data when provided.
+         */
         Ref<Buffer> CreateStorageBuffer(uint64_t size, const void* data = nullptr)
         {
             auto buf = device->CreateBuffer(
@@ -167,6 +199,10 @@ namespace Cacao
             return buf;
         }
 
+        /**
+         * @brief 创建可由 CPU 更新的统一缓冲。
+         * @brief Creates a uniform buffer that the CPU can update.
+         */
         Ref<Buffer> CreateUniformBuffer(uint64_t size)
         {
             return device->CreateBuffer(
@@ -185,6 +221,10 @@ namespace Cacao
             Ref<DescriptorPool> descriptorPool;
         };
 
+        /**
+         * @brief 由着色器入口点和可选绑定创建简易图形管线。
+         * @brief Creates a convenience graphics pipeline from shader entry points and optional bindings.
+         */
         QuickPipeline CreateQuickPipeline(
             const std::string& shaderPath,
             const std::string& vsEntry = "mainVS",
@@ -217,6 +257,10 @@ namespace Cacao
             return qp;
         }
 
+        /**
+         * @brief 清空当前后台缓冲并开始渲染通道。
+         * @brief Clears the current back buffer and begins a render pass.
+         */
         void ClearAndBeginRendering(const Ref<CommandBufferEncoder>& cmd,
                                      float r = 0.1f, float g = 0.1f, float b = 0.1f, float a = 1.0f)
         {
@@ -239,6 +283,10 @@ namespace Cacao
             cmd->SetScissor({0, 0, swapchain->GetExtent().width, swapchain->GetExtent().height});
         }
 
+        /**
+         * @brief 结束渲染通道并将后台缓冲转换为可呈现状态。
+         * @brief Ends the render pass and transitions the back buffer to a presentable state.
+         */
         void EndRendering(const Ref<CommandBufferEncoder>& cmd)
         {
             cmd->EndRendering();

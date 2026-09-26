@@ -49,10 +49,18 @@ namespace Cacao
         bool UnnormalizedCoordinates = false;
         std::string Name;
     };
+    /**
+     * @brief 不可变纹理采样状态。
+     * @brief Immutable texture sampling state.
+     */
     class CACAO_API Sampler : public std::enable_shared_from_this<Sampler>
     {
     public:
         virtual ~Sampler() = default;
+        /**
+         * @brief 返回创建采样器时使用的过滤和寻址参数。
+         * @brief Returns the filtering and addressing parameters used to create the sampler.
+         */
         virtual const SamplerCreateInfo& GetInfo() const = 0;
     };
 }

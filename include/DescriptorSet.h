@@ -83,18 +83,58 @@ namespace Cacao
         uint32_t ArrayElement = 0;
     };
 
+    /**
+     * @brief 可写入资源的描述符集。
+     * @brief A descriptor set that records resource writes.
+     */
     class CACAO_API DescriptorSet : public std::enable_shared_from_this<DescriptorSet>
     {
     public:
         virtual ~DescriptorSet() = default;
+        /**
+         * @brief 记录一个缓冲写入。
+         * @brief Records one buffer write.
+         */
         virtual void WriteBuffer(const BufferWriteInfo& info) = 0;
+        /**
+         * @brief 记录一组连续的缓冲写入。
+         * @brief Records a contiguous group of buffer writes.
+         */
         virtual void WriteBuffers(const BufferWriteInfos& infos) =0;
+        /**
+         * @brief 记录一个纹理写入。
+         * @brief Records one texture write.
+         */
         virtual void WriteTexture(const TextureWriteInfo& info) = 0;
+        /**
+         * @brief 记录一组连续的纹理写入。
+         * @brief Records a contiguous group of texture writes.
+         */
         virtual void WriteTextures(const TextureWriteInfos& infos) = 0;
+        /**
+         * @brief 记录一个采样器写入。
+         * @brief Records one sampler write.
+         */
         virtual void WriteSampler(const SamplerWriteInfo& info) = 0;
+        /**
+         * @brief 记录一组连续的采样器写入。
+         * @brief Records a contiguous group of sampler writes.
+         */
         virtual void WriteSamplers(const SamplerWriteInfos& infos) = 0;
+        /**
+         * @brief 记录一个加速结构写入。
+         * @brief Records one acceleration-structure write.
+         */
         virtual void WriteAccelerationStructure(const AccelerationStructureWriteInfo& info) = 0;
+        /**
+         * @brief 记录一组连续的加速结构写入。
+         * @brief Records a contiguous group of acceleration-structure writes.
+         */
         virtual void WriteAccelerationStructures(const AccelerationStructureWriteInfos& infos) =0;
+        /**
+         * @brief 将已记录的写入提交到后端描述符集。
+         * @brief Submits the recorded writes to the backend descriptor set.
+         */
         virtual void Update() = 0;
     };
 

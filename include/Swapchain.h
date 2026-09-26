@@ -58,19 +58,51 @@ namespace Cacao
         DeviceLost, 
         Error 
     };
+    /**
+     * @brief 交换链。
+     * @brief A swapchain.
+     */
     class CACAO_API Swapchain : public std::enable_shared_from_this<Swapchain>
     {
     public:
         virtual ~Swapchain() = default;
+        /**
+         * @brief 将当前后台缓冲呈现到表面。
+         * @brief Presents the current back buffer to the surface.
+         */
         virtual Result Present(
             const Ref<Queue>& queue,
             const Ref<Synchronization>& sync,
             uint32_t frameIndex) = 0;
+        /**
+         * @brief 返回交换链图像数量。
+         * @brief Returns the number of swapchain images.
+         */
         virtual uint32_t GetImageCount() const = 0;
+        /**
+         * @brief 返回指定索引的后台缓冲纹理。
+         * @brief Returns the back-buffer texture at an index.
+         */
         virtual Ref<Texture> GetBackBuffer(uint32_t index) const = 0;
+        /**
+         * @brief 返回交换链图像尺寸。
+         * @brief Returns the swapchain image extent.
+         */
         virtual Extent2D GetExtent() const = 0;
+        /**
+         * @brief 返回交换链图像格式。
+         * @brief Returns the swapchain image format.
+         */
         virtual Format GetFormat() const = 0;
+        /**
+         * @brief 返回当前呈现模式。
+         * @brief Returns the active presentation mode.
+         */
         virtual PresentMode GetPresentMode() const = 0;
+        /**
+         * @brief 获取下一张可渲染图像的索引。
+         * @brief Acquires the index of the next image that can be rendered.
+         */
         virtual Result AcquireNextImage(const Ref<Synchronization>& sync, int idx, int& out) = 0;
     };
 }

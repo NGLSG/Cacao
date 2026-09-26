@@ -42,16 +42,48 @@ namespace Cacao
         std::string Name;
         const void* InitialData = nullptr;
     };
+    /**
+     * @brief GPU 缓冲区。
+     * @brief A GPU buffer.
+     */
     class CACAO_API Buffer
     {
     public:
         virtual ~Buffer() = default;
+        /**
+         * @brief 返回缓冲区字节大小。
+         * @brief Returns the buffer size in bytes.
+         */
         virtual uint64_t GetSize() const = 0;
+        /**
+         * @brief 返回创建时请求的用途标志。
+         * @brief Returns the usage flags requested at creation.
+         */
         virtual BufferUsageFlags GetUsage() const = 0;
+        /**
+         * @brief 返回 CPU 或 GPU 内存放置方式。
+         * @brief Returns the requested CPU or GPU memory placement.
+         */
         virtual BufferMemoryUsage GetMemoryUsage() const = 0;
+        /**
+         * @brief 映射缓冲区并返回 CPU 指针。
+         * @brief Maps the buffer and returns its CPU pointer.
+         */
         virtual void* Map() = 0;
+        /**
+         * @brief 解除缓冲区映射。
+         * @brief Unmaps the buffer.
+         */
         virtual void Unmap() = 0;
+        /**
+         * @brief 刷新映射范围内已修改的数据。
+         * @brief Flushes modified data in the mapped range.
+         */
         virtual void Flush(uint64_t offset = 0, uint64_t size = UINT64_MAX) = 0;
+        /**
+         * @brief 将一个对象写入已映射的缓冲区。
+         * @brief Writes one object into the mapped buffer.
+         */
         template <typename T>
         void Write(const T& data, uint64_t offset = 0)
         {
@@ -62,6 +94,10 @@ namespace Cacao
                 memcpy(bytePtr + offset, &data, sizeof(T));
             }
         }
+        /**
+         * @brief 将一组对象写入已映射的缓冲区。
+         * @brief Writes a sequence of objects into the mapped buffer.
+         */
         template <typename T>
         void Write(const std::vector<T>& data, uint64_t offset = 0)
         {
@@ -72,6 +108,10 @@ namespace Cacao
                 memcpy(bytePtr + offset, data.data(), data.size() * sizeof(T));
             }
         }
+        /**
+         * @brief 返回缓冲区的设备地址。
+         * @brief Returns the buffer's device address.
+         */
         virtual uint64_t GetDeviceAddress() const = 0;
     };
 }

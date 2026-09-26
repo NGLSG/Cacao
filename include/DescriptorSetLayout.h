@@ -33,6 +33,10 @@ namespace Cacao
         std::vector<DescriptorSetLayoutBinding> Bindings;
         bool SupportBindless = false; 
     };
+    /**
+     * @brief 描述符集中绑定槽的不可变布局。
+     * @brief The immutable layout of binding slots in a descriptor set.
+     */
     class CACAO_API DescriptorSetLayout : public std::enable_shared_from_this<DescriptorSetLayout>
     {
     public:

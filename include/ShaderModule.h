@@ -37,14 +37,38 @@ namespace Cacao
         ShaderStage PushConstantStages = ShaderStage::None;
     };
 
+    /**
+     * @brief 已编译的着色器阶段及其字节码。
+     * @brief A compiled shader stage and its bytecode.
+     */
     class CACAO_API ShaderModule : public std::enable_shared_from_this<ShaderModule>
     {
     public:
         virtual ~ShaderModule() = default;
+        /**
+         * @brief 返回着色器入口点名称。
+         * @brief Returns the shader entry-point name.
+         */
         virtual const std::string& GetEntryPoint() const = 0;
+        /**
+         * @brief 返回着色器阶段。
+         * @brief Returns the shader stage.
+         */
         virtual ShaderStage GetStage() const = 0;
+        /**
+         * @brief 返回完整着色器二进制块。
+         * @brief Returns the complete shader binary blob.
+         */
         virtual const ShaderBlob& GetBlob() const = 0;
+        /**
+         * @brief 返回着色器字节码视图。
+         * @brief Returns a view of the shader bytecode.
+         */
         virtual std::span<const uint8_t> GetBytecode() const { return {GetBlob().Data.data(), GetBlob().Data.size()}; }
+        /**
+         * @brief 返回反射数据；后端没有反射时返回空数据。
+         * @brief Returns reflection data, or empty data when the backend has none.
+         */
         virtual const ShaderReflectionData& GetReflection() const
         {
             static ShaderReflectionData empty;

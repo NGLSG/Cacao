@@ -91,15 +91,43 @@ namespace Cacao
         bool supportsStorageBufferWriteInGraphics = false;
     };
 
+    /**
+     * @brief 物理 GPU 适配器。
+     * @brief A physical GPU adapter.
+     */
     class CACAO_API Adapter : public std::enable_shared_from_this<Adapter>
     {
     public :
         virtual ~Adapter() = default;
+        /**
+         * @brief 返回设备名称、厂商和显存信息。
+         * @brief Returns the device name, vendor, and video-memory information.
+         */
         virtual AdapterProperties GetProperties() const = 0;
+        /**
+         * @brief 返回独立、集成、软件或未知适配器类型。
+         * @brief Returns whether the adapter is discrete, integrated, software, or unknown.
+         */
         virtual AdapterType GetAdapterType() const = 0;
+        /**
+         * @brief 查询此适配器是否支持指定设备功能。
+         * @brief Queries whether this adapter supports a device feature.
+         */
         virtual bool IsFeatureSupported(DeviceFeature feature) const = 0;
+        /**
+         * @brief 返回适配器报告的资源限制。
+         * @brief Returns the resource limits reported by the adapter.
+         */
         virtual DeviceLimits QueryLimits() const { return {}; }
+        /**
+         * @brief 使用请求的队列和功能创建逻辑设备。
+         * @brief Creates a logical device with the requested queues and features.
+         */
         virtual Ref<Device> CreateDevice(const DeviceCreateInfo& info) = 0;
+        /**
+         * @brief 查找指定队列类型的队列族索引。
+         * @brief Finds the queue-family index for a queue type.
+         */
         virtual uint32_t FindQueueFamilyIndex(QueueType type) const = 0;
     };
 

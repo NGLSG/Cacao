@@ -81,16 +81,48 @@ namespace Cacao
         uint32_t appVersion = 1;
         std::vector<InstanceFeature> enabledFeatures;
     };
+    /**
+     * @brief 图形后端入口。
+     * @brief Graphics-backend entry point.
+     */
     class CACAO_API Instance : public std::enable_shared_from_this<Instance>
     {
     public:
         virtual ~Instance() = default;
+        /**
+         * @brief 按创建信息选择并创建后端实例。
+         * @brief Selects and creates a backend instance from the creation info.
+         */
         static Ref<Instance> Create(const InstanceCreateInfo& createInfo);
+        /**
+         * @brief 返回实际创建的后端类型。
+         * @brief Returns the backend type that was actually created.
+         */
         [[nodiscard]] virtual BackendType GetType() const = 0;
+        /**
+         * @brief 初始化后端及其请求的实例功能。
+         * @brief Initializes the backend and its requested instance features.
+         */
         virtual bool Initialize(const InstanceCreateInfo& createInfo) = 0;
+        /**
+         * @brief 枚举当前可用的物理适配器。
+         * @brief Enumerates the physical adapters currently available.
+         */
         virtual std::vector<Ref<Adapter>> EnumerateAdapters() = 0;
+        /**
+         * @brief 查询某个实例功能是否已启用。
+         * @brief Queries whether an instance feature is enabled.
+         */
         virtual bool IsFeatureEnabled(InstanceFeature feature) const = 0;
+        /**
+         * @brief 为原生窗口创建可呈现表面。
+         * @brief Creates a presentable surface for a native window.
+         */
         virtual Ref<Surface> CreateSurface(const NativeWindowHandle& windowHandle) = 0;
+        /**
+         * @brief 创建与此后端匹配的 Slang 着色器编译器。
+         * @brief Creates the Slang shader compiler matching this backend.
+         */
         virtual Ref<ShaderCompiler> CreateShaderCompiler() = 0;
     };
     template <>
