@@ -16,6 +16,7 @@ namespace Cacao
         friend class VKInstance;
         friend class VKDevice;
         friend class VKShaderBindingTable;
+        friend class VKSparseTexture;
         vk::PhysicalDevice m_physicalDevice;
         AdapterProperties m_properties;
         AdapterType m_adapterType;

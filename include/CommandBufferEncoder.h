@@ -1,6 +1,7 @@
 #ifndef CACAO_CACAOCOMMANDBUFFERENCODER_H
 #define CACAO_CACAOCOMMANDBUFFERENCODER_H
 #include "Barrier.h"
+#include "VariableRateShading.h"
 #include <functional>
 
 namespace Cacao
@@ -322,6 +323,9 @@ namespace Cacao
         virtual void EndQuery(const Ref<QueryPool>& pool, uint32_t queryIndex) = 0;
         virtual void WriteTimestamp(const Ref<QueryPool>& pool, uint32_t queryIndex) = 0;
         virtual void ResetQueryPool(const Ref<QueryPool>& pool, uint32_t first, uint32_t count) = 0;
+        virtual void BindSparseTexture(const Ref<class SparseTexture>& texture) {}
+        virtual void SetShadingRateImage(const Ref<class ShadingRateImage>& image) {}
+        virtual void SetShadingRateCombiners(ShadingRateCombiner pipeline, ShadingRateCombiner primitive) {}
 
         virtual void TraceRays(const Ref<class ShaderBindingTable>& sbt,
                                uint32_t width, uint32_t height, uint32_t depth = 1) {}

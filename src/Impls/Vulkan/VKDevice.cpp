@@ -24,6 +24,7 @@
 #include "Impls/Vulkan/VKAccelerationStructure.h"
 #include "Impls/Vulkan/VKRayTracingPipeline.h"
 #include "Impls/Vulkan/VKShaderBindingTable.h"
+#include "Profiler.h"
 #ifdef __ANDROID__
 #include <android/log.h>
 #endif
@@ -500,6 +501,11 @@ namespace Cacao
         if (!m_timelineSemaphore)
             throw std::runtime_error("Timeline semaphores are unsupported by this Vulkan device");
         return std::make_shared<VKTimelineSemaphore>(std::static_pointer_cast<VKDevice>(shared_from_this()), initialValue);
+    }
+
+    Ref<GPUProfiler> VKDevice::CreateGPUProfiler(const GPUProfilerCreateInfo& info)
+    {
+        return CreateTimestampGPUProfiler(info);
     }
 
     Ref<AccelerationStructure> VKDevice::CreateAccelerationStructure(const AccelerationStructureCreateInfo& info)

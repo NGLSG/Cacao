@@ -92,6 +92,13 @@ namespace Cacao
         limits.maxStorageBufferSize = 128 * 1024 * 1024;
         limits.maxSamplerAnisotropy = D3D12_MAX_MAXANISOTROPY;
         limits.maxMSAASamples = 8;
+        UINT64 frequency = 0;
+        ComPtr<ID3D12CommandQueue> timingQueue;
+        D3D12_COMMAND_QUEUE_DESC queueDesc = {};
+        queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+        if (SUCCEEDED(tempDevice->CreateCommandQueue(&queueDesc, IID_PPV_ARGS(&timingQueue))) &&
+            SUCCEEDED(timingQueue->GetTimestampFrequency(&frequency)) && frequency != 0)
+            limits.timestampPeriodNs = 1000000000.0f / static_cast<float>(frequency);
         limits.supportsAsyncCompute = true;
         limits.supportsTransferQueue = true;
         limits.supportsPipelineCacheSerialization = true;

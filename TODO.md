@@ -6,11 +6,6 @@
 - [x] **DrawIndirectCount** — `DrawIndirectCount` and `DrawIndexedIndirectCount` on Vulkan and D3D12
 - [x] **Shader reflection helpers** — `ExtractReflection`, `CreateLayoutsFromReflection`, and `ValidateShaderAgainstLayout`
 
-## Declared but not wired into Device
-- [x] **Bindless Descriptors** — `BindlessDescriptorPool` has a header, but no `src/` implementation or device factory
-- [x] **Variable Rate Shading (VRS)** — `ShadingRateImage` has a header, but no implementation or device factory
-- [x] **Sparse Textures** — `SparseTexture` and `TileMapping` have headers, but no implementation or device factory
-- [x] **GPU Profiler** — `GPUProfiler` has a header, but no implementation or device factory
 
 ## DX12 Optimizations — COMPLETED
 - [x] Descriptor heap pooling (65536 CBV/SRV/UAV + 256 RTV + 64 DSV)
@@ -54,7 +49,7 @@ Historical benchmark notes:
 ## Future (Planned)
 - [ ] Wire the existing Metal sources into CMake (`CACAO_BACKEND_METAL` does not exist yet)
 - [ ] Finish WebGPU beyond the current Windows x64 Dawn raster/compute path
-- [ ] Implement or remove the header-only GPUProfiler, BindlessDescriptorPool, SparseTexture, and ShadingRateImage types
+- [ ] Extend GPUProfiler, BindlessDescriptorPool, SparseTexture, and ShadingRateImage beyond Vulkan and D3D12
 - [ ] Render Graph
 - [ ] Unit test suite
 - [ ] CI/CD pipeline

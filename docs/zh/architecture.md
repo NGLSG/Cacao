@@ -116,16 +116,11 @@ Vulkan 与 WebGPU 可以在 `ShaderCreateInfo::Profile` 中请求一次性 profi
 
 功能判断使用 `Adapter::IsFeatureSupported` 和 `QueryLimits()`。Android 设备可能只有 Vulkan 1.1、可能支持 ray query，也可能没有光追管线。
 
-## 未接入的声明
+## 可选高级功能
 
-以下类型只有头文件，没有 `src/` 实现，也没有 `Device` 工厂：
+`GPUProfiler`、`BindlessDescriptorPool`、`SparseTexture` 和 `ShadingRateImage` 已分别实现在 `src/Profiler.cpp`、`src/Impls/Vulkan/VKAdvancedResources.cpp` 和 `src/Impls/D3D12/D3D12AdvancedResources.cpp`。`Device` 提供默认返回空指针的工厂，Vulkan 与 D3D12 覆写这些工厂。其他后端不模拟这些功能。
 
-- `GPUProfiler`
-- `BindlessDescriptorPool`
-- `SparseTexture`
-- `ShadingRateImage`
-
-`InstanceFeature::BindlessDescriptors` 只是实例特性枚举，不会创建 bindless 资源池。
+`InstanceFeature::BindlessDescriptors` 仍只是实例特性标志，本身不会分配 bindless 描述符池。
 
 ## C API 与构建
 

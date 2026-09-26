@@ -17,6 +17,8 @@
 #include "Impls/D3D12/D3D12ShaderBindingTable.h"
 #include "Impls/D3D12/D3D12PipelineCache.h"
 #include "Impls/D3D12/D3D12TimelineSemaphore.h"
+#include "Impls/D3D12/D3D12QueryPool.h"
+#include "Profiler.h"
 #include <fstream>
 
 namespace Cacao
@@ -309,6 +311,16 @@ namespace Cacao
         return std::make_shared<D3D12ShaderBindingTable>(
             shared_from_this(), d3dPipeline->GetStateObject(),
             rayGenCount, missCount, hitGroupCount, callableCount);
+    }
+
+    Ref<QueryPool> D3D12Device::CreateQueryPool(const QueryPoolCreateInfo& info)
+    {
+        return std::make_shared<D3D12QueryPool>(shared_from_this(), info);
+    }
+
+    Ref<GPUProfiler> D3D12Device::CreateGPUProfiler(const GPUProfilerCreateInfo& info)
+    {
+        return CreateTimestampGPUProfiler(info);
     }
 
     Ref<TimelineSemaphore> D3D12Device::CreateTimelineSemaphore(uint64_t initialValue)

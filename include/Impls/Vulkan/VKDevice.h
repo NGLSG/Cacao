@@ -47,6 +47,9 @@ namespace Cacao
         friend class VKCommandBufferEncoder;
         friend class VKAccelerationStructure;
         friend class VKShaderBindingTable;
+        friend class VKBindlessDescriptorPool;
+        friend class VKSparseTexture;
+        friend class VKShadingRateImage;
         friend class VKRayTracingPipeline;
         vk::Device& GetHandle() { return m_Device; }
         bool UsesDynamicRendering() const { return m_dynamicRendering; }
@@ -87,6 +90,10 @@ namespace Cacao
         Ref<Synchronization> CreateSynchronization(uint32_t maxFramesInFlight) override;
         Ref<QueryPool> CreateQueryPool(const QueryPoolCreateInfo& info) override;
         Ref<TimelineSemaphore> CreateTimelineSemaphore(uint64_t initialValue = 0) override;
+        Ref<GPUProfiler> CreateGPUProfiler(const GPUProfilerCreateInfo& info) override;
+        Ref<BindlessDescriptorPool> CreateBindlessDescriptorPool(const BindlessPoolCreateInfo& info) override;
+        Ref<SparseTexture> CreateSparseTexture(const SparseTextureCreateInfo& info) override;
+        Ref<ShadingRateImage> CreateShadingRateImage(const ShadingRateImageCreateInfo& info) override;
 
         Ref<AccelerationStructure> CreateAccelerationStructure(const AccelerationStructureCreateInfo& info) override;
         Ref<RayTracingPipeline> CreateRayTracingPipeline(const RayTracingPipelineCreateInfo& info) override;

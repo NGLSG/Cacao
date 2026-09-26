@@ -83,6 +83,7 @@ namespace Cacao
         uint32_t maxSamplerAnisotropy = 16;
         uint32_t maxMSAASamples = 8;
         uint64_t maxBufferSize = 256ULL * 1024 * 1024;
+        float timestampPeriodNs = 1.0f;
         float maxLineWidth = 8.0f;
         bool supportsAsyncCompute = false;
         bool supportsTransferQueue = false;

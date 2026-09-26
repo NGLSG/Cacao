@@ -19,6 +19,8 @@ namespace Cacao
         friend class D3D12CommandBufferEncoder;
         friend class D3D12DescriptorSet;
         friend class D3D12AccelerationStructure;
+        friend class D3D12BindlessDescriptorPool;
+        friend class D3D12ShadingRateImage;
         friend class D3D12ShaderBindingTable;
         ID3D12Resource* GetHandle() const { return m_resource.Get(); }
 

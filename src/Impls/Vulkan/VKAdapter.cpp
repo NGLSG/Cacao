@@ -249,6 +249,7 @@ namespace Cacao
         limits.maxUniformBufferSize = static_cast<uint32_t>(vkLimits.maxUniformBufferRange);
         limits.maxStorageBufferSize = static_cast<uint32_t>(vkLimits.maxStorageBufferRange);
         limits.maxSamplerAnisotropy = static_cast<uint32_t>(vkLimits.maxSamplerAnisotropy);
+        limits.timestampPeriodNs = vkLimits.timestampPeriod;
         limits.maxLineWidth = vkLimits.lineWidthRange[1];
 
         auto queueFamilies = m_physicalDevice.getQueueFamilyProperties();

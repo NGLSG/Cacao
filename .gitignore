@@ -20,7 +20,8 @@ cmake-build-*/
 # 忽略调试符号文件
 *.pdb
 *.dSYM/
-
+.orbit/
+.choccy/
 # 忽略日志文件
 *.log
 

@@ -203,6 +203,6 @@ D3D11 与 OpenGL 覆盖光栅化和计算主路径。显式屏障在这些后端
 
 WebGPU 当前接入了 Dawn 的光栅化与计算路径。`WGPUAccelerationStructure` 只保存创建描述，不提供可用的设备地址或加速结构构建，不能把它当成可用的光追后端。
 
-`include/Profiler.h`、`include/BindlessDescriptors.h`、`include/SparseTexture.h` 和 `include/VariableRateShading.h` 只有类型声明，当前 `src/` 没有对应实现，也没有 `Device` 工厂方法。
+`Device` 可以创建 `GPUProfiler`、`BindlessDescriptorPool`、`SparseTexture` 和 `ShadingRateImage`。Vulkan 与 D3D12 提供实现；设备不支持对应特性时创建会抛出异常。D3D11、OpenGL、GLES、Metal 和 WebGPU 的工厂返回空指针。命令编码器提供 `BindSparseTexture`、`SetShadingRateImage` 和 `SetShadingRateCombiners`，只有 Vulkan 与 D3D12 覆写它们。
 
-仓库根目录没有 `LICENSE` 文件。
+项目使用根目录 `LICENSE` 中的 MIT 许可证。

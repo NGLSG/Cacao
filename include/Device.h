@@ -19,6 +19,14 @@ namespace Cacao
     class RayTracingPipeline;
     class ShaderBindingTable;
     struct GraphicsPipelineCreateInfo;
+    struct GPUProfilerCreateInfo;
+    class GPUProfiler;
+    struct BindlessPoolCreateInfo;
+    class BindlessDescriptorPool;
+    struct SparseTextureCreateInfo;
+    class SparseTexture;
+    struct ShadingRateImageCreateInfo;
+    class ShadingRateImage;
     class GraphicsPipeline;
     class PipelineCache;
     struct PipelineLayoutCreateInfo;
@@ -98,6 +106,12 @@ namespace Cacao
         virtual Ref<ShaderBindingTable> CreateShaderBindingTable(const Ref<RayTracingPipeline>& pipeline,
             uint32_t rayGenCount = 1, uint32_t missCount = 1,
             uint32_t hitGroupCount = 1, uint32_t callableCount = 0) { return nullptr; }
+        virtual Ref<GPUProfiler> CreateGPUProfiler(const GPUProfilerCreateInfo& info) { return nullptr; }
+        virtual Ref<BindlessDescriptorPool> CreateBindlessDescriptorPool(
+            const BindlessPoolCreateInfo& info) { return nullptr; }
+        virtual Ref<SparseTexture> CreateSparseTexture(const SparseTextureCreateInfo& info) { return nullptr; }
+        virtual Ref<ShadingRateImage> CreateShadingRateImage(
+            const ShadingRateImageCreateInfo& info) { return nullptr; }
 
         bool ValidateGraphicsPipeline(const GraphicsPipelineCreateInfo& info) const;
         bool ValidateDescriptorSetLayout(const DescriptorSetLayoutCreateInfo& info) const;

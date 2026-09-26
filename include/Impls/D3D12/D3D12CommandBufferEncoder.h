@@ -103,6 +103,9 @@ namespace Cacao
         void WriteTimestamp(const Ref<QueryPool>& pool, uint32_t queryIndex) override;
         void ResetQueryPool(const Ref<QueryPool>& pool, uint32_t first, uint32_t count) override;
 
+        void BindSparseTexture(const Ref<SparseTexture>& texture) override;
+        void SetShadingRateImage(const Ref<ShadingRateImage>& image) override;
+        void SetShadingRateCombiners(ShadingRateCombiner pipeline, ShadingRateCombiner primitive) override;
         void TraceRays(const Ref<ShaderBindingTable>& sbt, uint32_t w, uint32_t h, uint32_t d) override;
         void BuildAccelerationStructure(const Ref<AccelerationStructure>& as) override;
         void BindRayTracingPipeline(const Ref<RayTracingPipeline>& pipeline) override;

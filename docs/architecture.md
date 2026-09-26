@@ -112,9 +112,11 @@ These checks do not replace backend validation. Missing descriptor writes, illeg
 
 Use `IsFeatureSupported` and `QueryLimits()` for runtime decisions. An Android Vulkan 1.3 device may expose ray query without exposing a ray-tracing pipeline.
 
-## Declarations without implementations
+## Optional advanced features
 
-`GPUProfiler`, `BindlessDescriptorPool`, `SparseTexture`, and `ShadingRateImage` are header-only interfaces. `Device` has no factory for them, and there is no source implementation under `src/`.
+`GPUProfiler`, `BindlessDescriptorPool`, `SparseTexture`, and `ShadingRateImage` are implemented in `src/Profiler.cpp`, `src/Impls/Vulkan/VKAdvancedResources.cpp`, and `src/Impls/D3D12/D3D12AdvancedResources.cpp`. `Device` exposes factories with `nullptr` defaults, and the Vulkan and D3D12 devices override them. The other backends do not emulate these features.
+
+`InstanceFeature::BindlessDescriptors` remains an instance feature flag. It does not by itself allocate a bindless descriptor pool.
 
 ## C API and build integration
 

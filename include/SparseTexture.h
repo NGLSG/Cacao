@@ -22,7 +22,7 @@ namespace Cacao
         uint32_t Depth = 1;
         uint32_t MipLevels = 1;
         uint32_t ArrayLayers = 1;
-        Format TexFormat = Format::R8G8B8A8_UNORM;
+        Format TexFormat = Format::RGBA8_UNORM;
         TextureUsageFlags Usage = TextureUsageFlags::Sampled;
     };
 

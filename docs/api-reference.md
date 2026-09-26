@@ -159,6 +159,8 @@ Acceleration-structure creation describes bottom-level or top-level type, geomet
 
 Helpers create basic buffers, load one shader entry, create a simple graphics pipeline, and bracket rendering. `CreateQuickPipeline` uses the bindings supplied by the caller and the swapchain color format. It neither reflects the shader nor disables depth testing.
 
-## Unimplemented interfaces
+## Optional device features
 
-`GPUProfiler`, `BindlessDescriptorPool`, `SparseTexture`, and `ShadingRateImage` have virtual declarations only. No current device factory or source file implements them.
+`CreateGPUProfiler` returns a timestamp profiler backed by `QueryPool`. `CreateBindlessDescriptorPool`, `CreateSparseTexture`, and `CreateShadingRateImage` are implemented by Vulkan and D3D12 and return `nullptr` from the other backends. Vulkan requires `DeviceFeature::BindlessDescriptors` or `DeviceFeature::VariableRateShading` when the corresponding object is created; sparse creation queries the image format's sparse properties. D3D12 checks resource-binding tier 2, tiled-resource support, and variable-shading-rate tier. Unsupported requests throw rather than returning a fake object.
+
+`CommandBufferEncoder::BindSparseTexture`, `SetShadingRateImage`, and `SetShadingRateCombiners` record backend commands on Vulkan and D3D12. Their base implementations are no-ops.

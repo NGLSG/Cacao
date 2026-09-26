@@ -248,6 +248,8 @@ Builder 默认值继承这些结构体：
 
 `CreateQuickPipeline` 使用调用方给出的 bindings 和交换链颜色格式，不会自动从 Slang 反射生成布局，也不会关闭默认深度测试。它适合原型，正式渲染应直接使用 Builder。
 
-## 尚未实现的类型
+## 可选设备功能
 
-`GPUProfiler`、`BindlessDescriptorPool`、`SparseTexture` 和 `ShadingRateImage` 只有虚接口声明。当前 `Device` 不能创建它们，应用代码不应把这些头文件当成可用功能。
+`Device::CreateGPUProfiler` 创建基于时间戳 `QueryPool` 的分析器。`CreateBindlessDescriptorPool`、`CreateSparseTexture` 和 `CreateShadingRateImage` 由 Vulkan 与 D3D12 实现，其余后端返回空指针。Vulkan 在创建 bindless 或着色率图像前检查对应 `DeviceFeature`，稀疏纹理会查询图像格式的 sparse 属性。D3D12 分别检查 Resource Binding Tier 2、Tiled Resources 和 Variable Shading Rate。设备不支持时抛出异常，不返回假对象。
+
+`CommandBufferEncoder::BindSparseTexture`、`SetShadingRateImage` 和 `SetShadingRateCombiners` 在 Vulkan 与 D3D12 上记录后端命令，基类实现为空操作。

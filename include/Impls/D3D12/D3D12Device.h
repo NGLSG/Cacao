@@ -115,6 +115,9 @@ namespace Cacao
         friend class D3D12DescriptorSet;
         friend class D3D12DescriptorSetLayout;
         friend class D3D12AccelerationStructure;
+        friend class D3D12BindlessDescriptorPool;
+        friend class D3D12SparseTexture;
+        friend class D3D12ShadingRateImage;
         friend class D3D12RayTracingPipeline;
         friend class D3D12TimelineSemaphore;
 
@@ -166,7 +169,12 @@ namespace Cacao
         Ref<ShaderBindingTable> CreateShaderBindingTable(const Ref<RayTracingPipeline>& pipeline,
             uint32_t rayGenCount, uint32_t missCount,
             uint32_t hitGroupCount, uint32_t callableCount) override;
+        Ref<QueryPool> CreateQueryPool(const QueryPoolCreateInfo& info) override;
+        Ref<GPUProfiler> CreateGPUProfiler(const GPUProfilerCreateInfo& info) override;
 
+        Ref<BindlessDescriptorPool> CreateBindlessDescriptorPool(const BindlessPoolCreateInfo& info) override;
+        Ref<SparseTexture> CreateSparseTexture(const SparseTextureCreateInfo& info) override;
+        Ref<ShadingRateImage> CreateShadingRateImage(const ShadingRateImageCreateInfo& info) override;
         Ref<TimelineSemaphore> CreateTimelineSemaphore(uint64_t initialValue = 0) override;
     };
 }

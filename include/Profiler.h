@@ -1,6 +1,7 @@
 #ifndef CACAO_PROFILER_H
 #define CACAO_PROFILER_H
 #include "Core.h"
+#include "Adapter.h"
 #include "QueryPool.h"
 #include "CommandBufferEncoder.h"
 #include <string>
@@ -34,8 +35,9 @@ namespace Cacao
     struct GPUProfilerCreateInfo
     {
         uint32_t MaxScopes = 256;
-        Ref<class Device> Device;
+        Ref<Device> Device;
     };
+    CACAO_API Ref<GPUProfiler> CreateTimestampGPUProfiler(const GPUProfilerCreateInfo& info);
 }
 
 #endif
