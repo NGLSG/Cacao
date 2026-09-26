@@ -28,9 +28,7 @@ Android 同时启用 Vulkan 与 GLES 的构建、安装和日志检查命令写�
 
 $env:CACAO_BACKEND = "vulkan"
 .\cmake-build-debug\Test.exe
-```
 
-```powershell
 可用字符串是 `vulkan`、`vk`、`d3d12`、`dx12`、`directx12`、`d3d11`、`dx11`、`directx11`、`opengl`、`gl`、`opengles`、`gles`。根目录的 `Test` 不识别 `metal` 或 `webgpu`。
 
 `HelloTriangle`、`Scene3D`、`TexturedQuad`、`ComputeDemo`、`ShadowMap` 和 `CornellBox` 当前都在源码中把后端设为 `BackendType::DirectX12`。修改枚举前，目标后端必须已经由对应的 `CACAO_BACKEND_*` 选项编进库。
