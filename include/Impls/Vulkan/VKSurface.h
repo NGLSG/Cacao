@@ -6,19 +6,22 @@ namespace Cacao
 {
     class Device;
     class VKQueue;
+    class VKInstance;
 }
 namespace Cacao
 {
     class CACAO_API VKSurface : public Surface
     {
         vk::SurfaceKHR m_surface;
+        Ref<VKInstance> m_instance;
         SurfaceCapabilities m_surfaceCapabilities;
         std::vector<SurfaceFormat> m_surfaceFormats;
         std::vector<PresentMode> m_presentModes;
         friend class VKSwapchain;
         vk::SurfaceKHR& GetVulkanSurface() { return m_surface; }
     public:
-        VKSurface(const vk::SurfaceKHR& surface);
+        VKSurface(const Ref<VKInstance>& instance, const vk::SurfaceKHR& surface);
+        ~VKSurface() override;
         SurfaceCapabilities GetCapabilities(const Ref<Adapter>& adapter) override;
         std::vector<SurfaceFormat> GetSupportedFormats(const Ref<Adapter>& adapter) override;
         std::vector<PresentMode> GetSupportedPresentModes(const Ref<Adapter>& adapter) override;

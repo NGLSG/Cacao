@@ -1,5 +1,6 @@
 #include "Impls/Vulkan/VKQueryPool.h"
 #include "Impls/Vulkan/VKDevice.h"
+#include "Impls/Vulkan/VKOptionalCommands.h"
 
 namespace Cacao
 {
@@ -42,7 +43,12 @@ namespace Cacao
     {
         if (firstQuery > m_count || count > m_count - firstQuery)
             throw std::out_of_range("VKQueryPool::Reset: firstQuery+count out of range");
-        m_device->GetHandle().resetQueryPool(m_pool, firstQuery, count);
+        if (m_device->m_apiVersion < VK_API_VERSION_1_2)
+            throw std::runtime_error("Host query reset requires Vulkan 1.2");
+        auto reset = ResolveVKOptionalCommand<PFN_vkResetQueryPool>(
+            m_device->GetHandle(), "vkResetQueryPool", "vkResetQueryPoolEXT");
+        reset(static_cast<VkDevice>(m_device->GetHandle()),
+              static_cast<VkQueryPool>(m_pool), firstQuery, count);
     }
 
     bool VKQueryPool::GetResults(uint32_t firstQuery, uint32_t queryCount,

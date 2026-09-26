@@ -1,15 +1,22 @@
 #include <Impls/Vulkan/VKSurface.h>
 #include <Impls/Vulkan/VKAdapter.h>
+#include <Impls/Vulkan/VKInstance.h>
 #include "Impls/Vulkan/VKDevice.h"
 #include "Impls/Vulkan/VKQueue.h"
 namespace Cacao
 {
-    VKSurface::VKSurface(const vk::SurfaceKHR& surface) : m_surface(surface)
+    VKSurface::VKSurface(const Ref<VKInstance>& instance, const vk::SurfaceKHR& surface)
+        : m_surface(surface), m_instance(instance)
     {
-        if (!m_surface)
+        if (!m_surface || !m_instance)
         {
             throw std::runtime_error("Invalid surface provided to VKSurface");
         }
+    }
+    VKSurface::~VKSurface()
+    {
+        if (m_surface)
+            m_instance->GetVulkanInstance().destroySurfaceKHR(m_surface);
     }
     SurfaceCapabilities VKSurface::GetCapabilities(const Ref<Adapter>& adapter)
     {

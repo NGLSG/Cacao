@@ -51,7 +51,11 @@ namespace Cacao
         glGetIntegerv(GL_MAX_CUBE_MAP_TEXTURE_SIZE, &val); limits.maxTextureSizeCube = val;
         glGetIntegerv(GL_MAX_ARRAY_TEXTURE_LAYERS, &val); limits.maxTextureArrayLayers = val;
         glGetIntegerv(GL_MAX_COLOR_ATTACHMENTS, &val); limits.maxColorAttachments = val;
+#ifdef CACAO_GLES
+        limits.maxViewports = 1;
+#else
         glGetIntegerv(GL_MAX_VIEWPORTS, &val); limits.maxViewports = val;
+#endif
         glGetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 0, (GLint*)&limits.maxComputeWorkGroupCountX);
         glGetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 1, (GLint*)&limits.maxComputeWorkGroupCountY);
         glGetIntegeri_v(GL_MAX_COMPUTE_WORK_GROUP_COUNT, 2, (GLint*)&limits.maxComputeWorkGroupCountZ);

@@ -19,7 +19,9 @@ static bool g_dragging = false;
 static int g_lastMouseX = 0, g_lastMouseY = 0;
 static bool g_cameraChanged = true;
 
-struct Vertex { float pos[3]; float normal[3]; };
+// Slang's std430 StructuredBuffer<Vertex> uses 16-byte aligned float3 fields.
+struct Vertex { float pos[4]; float normal[4]; };
+static_assert(sizeof(Vertex) == 32);
 
 static void BuildCornellBoxGeometry(
     std::vector<Vertex>& vertices, std::vector<uint32_t>& indices,
@@ -207,7 +209,6 @@ int main()
     #else
     BackendType selectedBackend = BackendType::DirectX12;
     #endif
-    selectedBackend = BackendType::DirectX12;
     HINSTANCE hInstance = GetModuleHandle(nullptr);
     WNDCLASSEX wc = {};
     wc.cbSize = sizeof(WNDCLASSEX);
@@ -517,6 +518,7 @@ int main()
 
     uint32_t frame = 0;
     uint32_t totalFrames = 0;
+    std::vector<bool> presented(swapchain->GetImageCount(), false);
     MSG msg = {};
     bool running = true;
 
@@ -573,9 +575,11 @@ int main()
             barriers[0].OldState = ResourceState::UnorderedAccess;
             barriers[0].NewState = ResourceState::CopySource;
             barriers[1].Texture = backBuffer;
-            barriers[1].OldState = ResourceState::Present;
+            barriers[1].OldState = presented[imageIndex]
+                ? ResourceState::Present : ResourceState::Undefined;
             barriers[1].NewState = ResourceState::CopyDest;
             cmd->PipelineBarrier(SyncScope::AllCommands, SyncScope::AllCommands, std::span<const TextureBarrier>(barriers, 2));
+            presented[imageIndex] = true;
 
             cmd->CopyTexture2D(outputImage, backBuffer);
 

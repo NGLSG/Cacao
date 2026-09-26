@@ -21,6 +21,8 @@ namespace Cacao
             usageFlags |= vk::BufferUsageFlagBits::eIndirectBuffer;
         if (usage & BufferUsageFlags::ShaderDeviceAddress)
             usageFlags |= vk::BufferUsageFlagBits::eShaderDeviceAddress;
+        if (usage & BufferUsageFlags::ShaderBindingTable)
+            usageFlags |= vk::BufferUsageFlagBits::eShaderBindingTableKHR;
         if (usage & BufferUsageFlags::AccelerationStructure)
             usageFlags |= vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR;
         return usageFlags;

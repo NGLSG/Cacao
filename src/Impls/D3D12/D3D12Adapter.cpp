@@ -42,13 +42,17 @@ namespace Cacao
         case DeviceFeature::FillModeNonSolid:
             return true;
         case DeviceFeature::RayTracing:
+        case DeviceFeature::RayTracingPipeline:
+        case DeviceFeature::RayTracingQuery:
+        case DeviceFeature::AccelerationStructure:
         {
             ComPtr<ID3D12Device5> tempDevice;
             if (SUCCEEDED(D3D12CreateDevice(m_adapter.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&tempDevice))))
             {
                 D3D12_FEATURE_DATA_D3D12_OPTIONS5 opts5 = {};
                 if (SUCCEEDED(tempDevice->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &opts5, sizeof(opts5))))
-                    return opts5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_0;
+                    return opts5.RaytracingTier >= (feature == DeviceFeature::RayTracingQuery
+                        ? D3D12_RAYTRACING_TIER_1_1 : D3D12_RAYTRACING_TIER_1_0);
             }
             return false;
         }

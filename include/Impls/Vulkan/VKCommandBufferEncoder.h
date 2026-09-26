@@ -26,10 +26,14 @@ namespace Cacao
         std::vector<vk::MemoryBarrier> m_cachedMemoryBarriers;
         std::vector<vk::BufferMemoryBarrier> m_cachedBufferBarriers;
         std::vector<vk::ImageMemoryBarrier> m_cachedImageBarriers;
+        std::vector<vk::RenderPass> m_legacyRenderPasses;
+        std::vector<vk::Framebuffer> m_legacyFramebuffers;
+        void ClearLegacyResources();
     public:
         static Ref<VKCommandBufferEncoder> Create(const Ref<Device>& device, vk::CommandBuffer commandBuffer,
                                                   CommandBufferType type);
         VKCommandBufferEncoder(const Ref<Device>& device, vk::CommandBuffer commandBuffer, CommandBufferType type);
+        ~VKCommandBufferEncoder() override;
         void Free() override;
         void Reset() override;
         void ReturnToPool() override;

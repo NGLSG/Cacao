@@ -2,8 +2,16 @@
 #include <Impls/Vulkan/VKAdapter.h>
 #include <Impls/Vulkan/VKSurface.h>
 #include "ShaderCompiler.h"
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
 namespace Cacao
 {
+    VKInstance::~VKInstance()
+    {
+        if (m_instance) m_instance.destroy();
+    }
+
     BackendType VKInstance::GetType() const
     {
         return BackendType::Vulkan;
@@ -11,18 +19,23 @@ namespace Cacao
     bool VKInstance::Initialize(const InstanceCreateInfo& createInfo)
     {
         m_createInfo = createInfo;
-        vk::ApplicationInfo appInfo = vk::ApplicationInfo()
-#ifdef VK_API_VERSION_1_4
-            .setApiVersion(VK_API_VERSION_1_4)
-#elif defined(VK_API_VERSION_1_3)
-            .setApiVersion(VK_API_VERSION_1_3)
-#elif defined(VK_API_VERSION_1_2)
-            .setApiVersion(VK_API_VERSION_1_2)
-#elif defined(VK_API_VERSION_1_1)
-            .setApiVersion(VK_API_VERSION_1_1)
+        uint32_t loaderVersion = VK_API_VERSION_1_0;
+        auto enumerateVersion = reinterpret_cast<PFN_vkEnumerateInstanceVersion>(
+            vkGetInstanceProcAddr(nullptr, "vkEnumerateInstanceVersion"));
+        if (enumerateVersion && enumerateVersion(&loaderVersion) != VK_SUCCESS)
+            throw std::runtime_error("Could not query Vulkan loader version");
+#ifdef __ANDROID__
+        m_apiVersion = std::min(loaderVersion, VK_API_VERSION_1_3);
+        if (m_apiVersion < VK_API_VERSION_1_1)
+            throw std::runtime_error("Cacao Vulkan requires Vulkan 1.1; use OpenGLES on this device");
+        const char* forceVulkan11 = std::getenv("CACAO_VK_FORCE_1_1");
+        if (forceVulkan11 && std::strcmp(forceVulkan11, "1") == 0)
+            m_apiVersion = VK_API_VERSION_1_1;
 #else
-            .setApiVersion(VK_API_VERSION_1_0)
+        m_apiVersion = std::min(loaderVersion, VK_API_VERSION_1_3);
 #endif
+        vk::ApplicationInfo appInfo = vk::ApplicationInfo()
+            .setApiVersion(m_apiVersion)
             .setApplicationVersion(createInfo.appVersion)
             .setEngineVersion(1)
             .setPApplicationName(createInfo.applicationName.c_str())
@@ -97,10 +110,11 @@ namespace Cacao
     {
         std::vector<Ref<Adapter>> adapters;
         auto physicalDevices = m_instance.enumeratePhysicalDevices();
-        adapters.resize(physicalDevices.size());
-        for (int i = 0; i < physicalDevices.size(); i++)
+        for (const auto& physicalDevice : physicalDevices)
         {
-            adapters[i] = VKAdapter::Create(shared_from_this(), physicalDevices[i]);
+            if (physicalDevice.getProperties().apiVersion < VK_API_VERSION_1_1)
+                continue;
+            adapters.push_back(VKAdapter::Create(shared_from_this(), physicalDevice));
         }
         return adapters;
     }
@@ -172,7 +186,8 @@ namespace Cacao
         {
             throw std::runtime_error("Vulkan Surface 创建失败：返回了空句柄。");
         }
-        return Cacao::CreateRef<VKSurface>(surface);
+        return Cacao::CreateRef<VKSurface>(
+            std::static_pointer_cast<VKInstance>(shared_from_this()), surface);
     }
     Ref<ShaderCompiler> VKInstance::CreateShaderCompiler()
     {

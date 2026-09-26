@@ -1,6 +1,7 @@
 #ifndef CACAO_VKINSTANCE_H
 #define CACAO_VKINSTANCE_H
 #if defined(__ANDROID__)
+#define VK_USE_PLATFORM_ANDROID_KHR
 #include <android/native_window.h>
 #elif defined(_WIN32)
 #define VK_USE_PLATFORM_WIN32_KHR
@@ -42,12 +43,16 @@ namespace Cacao
     {
     private:
         vk::Instance m_instance;
+        uint32_t m_apiVersion = VK_API_VERSION_1_0;
         InstanceCreateInfo m_createInfo;
         friend class VKInstance;
         friend class VKDevice;
         friend class VKAdapter;
+        friend class VKSurface;
         vk::Instance& GetVulkanInstance() { return m_instance; }
+        uint32_t GetApiVersion() const { return m_apiVersion; }
     public:
+        ~VKInstance() override;
         [[nodiscard]] BackendType GetType() const override;
         bool Initialize(const InstanceCreateInfo& createInfo) override;
         std::vector<Ref<Adapter>> EnumerateAdapters() override;

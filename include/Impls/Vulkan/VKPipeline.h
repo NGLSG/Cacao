@@ -1,6 +1,7 @@
 #ifndef CACAO_VKPIPELINE_H
 #define CACAO_VKPIPELINE_H
 #include "Pipeline.h"
+#include "VKPipelineCache.h"
 #include <vulkan/vulkan.hpp>
 namespace Cacao
 {
@@ -9,24 +10,10 @@ namespace Cacao
 namespace Cacao
 {
     class Device;
-    class CACAO_API VKPipelineCache : public PipelineCache
-    {
-    public:
-        VKPipelineCache(const Ref<Device>& device,
-                        std::span<const uint8_t> initialData = {});
-        ~VKPipelineCache() override;
-        static Ref<VKPipelineCache> Create(const Ref<Device>& device,
-                                           std::span<const uint8_t> initialData = {});
-        std::vector<uint8_t> GetData() const override;
-        void Merge(std::span<const Ref<PipelineCache>> srcCaches) override;
-        vk::PipelineCache& GetHandle() { return m_pipelineCache; }
-    private:
-        vk::PipelineCache m_pipelineCache;
-        Ref<VKDevice> m_device;
-    };
     class CACAO_API VKGraphicsPipeline final : public GraphicsPipeline
     {
         vk::Pipeline m_pipeline;
+        vk::RenderPass m_legacyRenderPass;
         GraphicsPipelineCreateInfo m_pipelineInfo;
         Ref<VKDevice> m_device;
         std::vector<vk::PipelineShaderStageCreateInfo> m_shaderStages;

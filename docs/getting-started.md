@@ -19,7 +19,7 @@ Cacao supports rasterization pipelines, compute pipelines, and ray tracing pipel
 | Windows | 10/11 |
 | MSVC | Visual Studio 2022 |
 | CMake | 3.20+ |
-| Vulkan SDK | 1.3+ (required for Vulkan backend) |
+| Vulkan SDK | 1.3+ headers to build; Vulkan 1.1+ loader and device to run |
 
 ## Building
 

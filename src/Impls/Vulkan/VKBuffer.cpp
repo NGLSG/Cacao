@@ -1,5 +1,6 @@
 #include "Impls/Vulkan/VKBuffer.h"
 #include "Impls/Vulkan/VKDevice.h"
+#include "Impls/Vulkan/VKOptionalCommands.h"
 Cacao::VKBuffer::VKBuffer(const Ref<Device>& device, const VmaAllocator& allocator, const BufferCreateInfo& info) :
     m_device(device), m_allocator(allocator), m_createInfo(info)
 {
@@ -26,6 +27,8 @@ Cacao::VKBuffer::VKBuffer(const Ref<Device>& device, const VmaAllocator& allocat
         usageFlags |= vk::BufferUsageFlagBits::eIndirectBuffer;
     if (info.Usage & BufferUsageFlags::ShaderDeviceAddress)
         usageFlags |= vk::BufferUsageFlagBits::eShaderDeviceAddress;
+    if (info.Usage & BufferUsageFlags::ShaderBindingTable)
+        usageFlags |= vk::BufferUsageFlagBits::eShaderBindingTableKHR;
     if (info.Usage & BufferUsageFlags::AccelerationStructure)
     {
         usageFlags |= vk::BufferUsageFlagBits::eAccelerationStructureStorageKHR;
@@ -99,6 +102,8 @@ void* Cacao::VKBuffer::Map()
     {
         return nullptr;
     }
+    if (m_createInfo.MemoryUsage == BufferMemoryUsage::GpuToCpu)
+        vmaInvalidateAllocation(m_allocator, m_allocation, 0, VK_WHOLE_SIZE);
     return mapped;
 }
 void Cacao::VKBuffer::Unmap()
@@ -122,5 +127,11 @@ Cacao::VKBuffer::~VKBuffer()
 uint64_t Cacao::VKBuffer::GetDeviceAddress() const
 {
     vk::BufferDeviceAddressInfo addressInfo = vk::BufferDeviceAddressInfo().setBuffer(m_buffer);
-    return std::dynamic_pointer_cast<VKDevice>(m_device)->GetHandle().getBufferAddress(addressInfo);
+    auto device = std::dynamic_pointer_cast<VKDevice>(m_device);
+    if (!device->m_bufferDeviceAddress)
+        throw std::runtime_error("Buffer device address was not enabled for this Vulkan device");
+    auto getAddress = ResolveVKOptionalCommand<PFN_vkGetBufferDeviceAddress>(
+        device->GetHandle(), "vkGetBufferDeviceAddress", "vkGetBufferDeviceAddressKHR");
+    return getAddress(static_cast<VkDevice>(device->GetHandle()),
+        reinterpret_cast<const VkBufferDeviceAddressInfo*>(&addressInfo));
 }

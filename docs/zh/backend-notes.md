@@ -2,6 +2,9 @@
 
 ## Vulkan
 
+- 构建使用 Vulkan SDK 1.3+ 头文件；运行时最低要求 Vulkan 1.1 加载器和物理设备。
+- Vulkan 1.1 使用传统 RenderPass 与二值信号量；设备支持时才启用动态渲染和时间线信号量。
+- Android 的 `BackendType::Auto` 在 Vulkan 初始化失败或没有 Vulkan 1.1 物理设备时选择 OpenGL ES。
 - 功能最完整的后端，支持验证层
 - SPIR-V 着色器
 - 显式同步 (fence + semaphore)

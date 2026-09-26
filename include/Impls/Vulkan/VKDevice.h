@@ -20,6 +20,12 @@ namespace Cacao
     class CACAO_API VKDevice final : public Device
     {
         vk::Device m_Device;
+        uint32_t m_apiVersion = VK_API_VERSION_1_1;
+        bool m_dynamicRendering = false;
+        bool m_dynamicRenderingExtension = false;
+        bool m_timelineSemaphore = false;
+        bool m_bufferDeviceAddress = false;
+        bool m_drawIndirectCount = false;
         friend class VKSynchronization;
         friend class VKSwapchain;
         friend class VKQueue;
@@ -43,6 +49,8 @@ namespace Cacao
         friend class VKShaderBindingTable;
         friend class VKRayTracingPipeline;
         vk::Device& GetHandle() { return m_Device; }
+        bool UsesDynamicRendering() const { return m_dynamicRendering; }
+        bool UsesDynamicRenderingExtension() const { return m_dynamicRenderingExtension; }
         std::vector<uint32_t> m_queueFamilyIndices;
         Ref<Adapter> m_parentAdapter;
         std::mutex m_commandPoolMutex;

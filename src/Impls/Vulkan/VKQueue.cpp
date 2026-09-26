@@ -39,7 +39,7 @@ namespace Cacao
         vk::Semaphore waitSem = vkSync->GetImageSemaphore(frameIndex);
         vk::Semaphore signalSem = vkSync->GetRenderSemaphore(frameIndex);
         vk::Fence fence = vkSync->GetInFlightFence(frameIndex);
-        vk::PipelineStageFlags waitStage = vk::PipelineStageFlagBits::eColorAttachmentOutput;
+        vk::PipelineStageFlags waitStage = vk::PipelineStageFlagBits::eAllCommands;
         vk::CommandBuffer buffer = vkCmd->GetHandle();
         vk::SubmitInfo submitInfo = vk::SubmitInfo()
                                     .setWaitSemaphoreCount(1)
@@ -74,7 +74,7 @@ namespace Cacao
         vk::Semaphore waitSem = vkSync->GetImageSemaphore(frameIndex);
         vk::Semaphore signalSem = vkSync->GetRenderSemaphore(frameIndex);
         vk::Fence fence = vkSync->GetInFlightFence(frameIndex);
-        vk::PipelineStageFlags waitStage = vk::PipelineStageFlagBits::eColorAttachmentOutput;
+        vk::PipelineStageFlags waitStage = vk::PipelineStageFlagBits::eAllCommands;
         vk::SubmitInfo submitInfo = vk::SubmitInfo()
                                     .setWaitSemaphoreCount(1)
                                     .setPWaitSemaphores(&waitSem)

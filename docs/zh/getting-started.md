@@ -4,7 +4,7 @@
 
 - **C++ 20** 编译器 (MSVC 2022+, GCC 13+, Clang 16+)
 - **CMake 4.0+**
-- **Vulkan SDK** (可选, Vulkan 后端)
+- **Vulkan SDK 1.3+ 头文件**（构建 Vulkan 后端）；运行时最低要求 Vulkan 1.1 加载器和物理设备
 - **Windows SDK** (DX12/DX11 后端)
 - **Xcode** (可选, Metal 后端, macOS/iOS)
 - **Dawn 或 wgpu-native** (可选, WebGPU 后端)

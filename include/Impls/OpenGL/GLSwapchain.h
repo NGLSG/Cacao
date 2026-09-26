@@ -5,6 +5,7 @@
 
 namespace Cacao
 {
+    class GLSurface;
     class CACAO_API GLSwapchain final : public Swapchain
     {
     public:
@@ -25,6 +26,7 @@ namespace Cacao
         SwapchainCreateInfo m_createInfo;
         uint32_t m_currentIndex = 0;
         void* m_hdc = nullptr;
+        Ref<GLSurface> m_surface;
     };
 }
 

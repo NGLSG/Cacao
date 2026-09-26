@@ -4,6 +4,11 @@
 #include "Instance.h"
 #include "GLCommon.h"
 
+#if defined(__ANDROID__) && defined(CACAO_GLES)
+#include <EGL/egl.h>
+#include <android/native_window.h>
+#endif
+
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -27,13 +32,25 @@ namespace Cacao
 
         void MakeCurrent();
         void SwapBuffers();
-        void* GetNativeHDC() const { return m_hdc; }
+        void* GetNativeHDC() const {
+#ifdef _WIN32
+            return m_hdc;
+#else
+            return nullptr;
+#endif
+        }
 
     private:
 #ifdef _WIN32
         HWND m_hwnd = nullptr;
         HDC m_hdc = nullptr;
         HGLRC m_context = nullptr;
+#elif defined(__ANDROID__) && defined(CACAO_GLES)
+        ANativeWindow* m_window = nullptr;
+        EGLDisplay m_display = EGL_NO_DISPLAY;
+        EGLContext m_context = EGL_NO_CONTEXT;
+        EGLSurface m_surface = EGL_NO_SURFACE;
+        void DestroyEgl() noexcept;
 #endif
     };
 }

@@ -11,7 +11,10 @@ namespace Cacao
 
     vk::Semaphore& VKSynchronization::GetRenderSemaphore(uint32_t frameIndex)
     {
-        return m_renderFinishedSemaphores[frameIndex];
+        if (frameIndex >= m_acquiredImageForFrame.size() ||
+            m_acquiredImageForFrame[frameIndex] >= m_renderFinishedSemaphores.size())
+            throw std::runtime_error("Render semaphore requested before swapchain acquisition");
+        return m_renderFinishedSemaphores[m_acquiredImageForFrame[frameIndex]];
     }
 
     vk::Fence& VKSynchronization::GetInFlightFence(uint32_t frameIndex)
@@ -33,14 +36,13 @@ namespace Cacao
         }
         m_vkDevice = std::dynamic_pointer_cast<VKDevice>(device);
         m_inFlightFences.resize(maxFramesInFlight);
-        m_renderFinishedSemaphores.resize(maxFramesInFlight);
+        m_acquiredImageForFrame.resize(maxFramesInFlight, UINT32_MAX);
         m_imageAvailableSemaphores.resize(maxFramesInFlight);
         vk::SemaphoreCreateInfo semaphoreInfo = vk::SemaphoreCreateInfo();
         vk::FenceCreateInfo fenceInfo = vk::FenceCreateInfo().setFlags(vk::FenceCreateFlagBits::eSignaled);
         for (uint32_t i = 0; i < maxFramesInFlight; ++i)
         {
             m_imageAvailableSemaphores[i] = m_vkDevice->GetHandle().createSemaphore(semaphoreInfo);
-            m_renderFinishedSemaphores[i] = m_vkDevice->GetHandle().createSemaphore(semaphoreInfo);
             m_inFlightFences[i] = m_vkDevice->GetHandle().createFence(fenceInfo);
         }
     }
@@ -77,6 +79,19 @@ namespace Cacao
         if (!vkSwapchain)
             throw std::runtime_error("AcquireNextImageIndex called with non-Vulkan swapchain");
 
+        const auto imageCount = vkSwapchain->GetImageCount();
+        if (m_renderFinishedSemaphores.size() != imageCount)
+        {
+            m_vkDevice->GetHandle().waitIdle();
+            for (auto semaphore : m_renderFinishedSemaphores)
+                m_vkDevice->GetHandle().destroySemaphore(semaphore);
+            m_renderFinishedSemaphores.clear();
+            m_renderFinishedSemaphores.reserve(imageCount);
+            for (uint32_t i = 0; i < imageCount; ++i)
+                m_renderFinishedSemaphores.push_back(
+                    m_vkDevice->GetHandle().createSemaphore(vk::SemaphoreCreateInfo{}));
+        }
+
         auto rv = m_vkDevice->GetHandle().acquireNextImageKHR(
             vkSwapchain->GetVulkanSwapchain(),
             UINT64_MAX,
@@ -86,6 +101,7 @@ namespace Cacao
         {
             throw std::runtime_error("vkAcquireNextImageKHR failed: " + vk::to_string(rv.result));
         }
+        m_acquiredImageForFrame[frameIndex] = rv.value;
         return rv.value;
     }
 
@@ -99,9 +115,10 @@ namespace Cacao
         for (uint32_t i = 0; i < m_maxFramesInFlight; ++i)
         {
             m_vkDevice->GetHandle().destroySemaphore(m_imageAvailableSemaphores[i]);
-            m_vkDevice->GetHandle().destroySemaphore(m_renderFinishedSemaphores[i]);
             m_vkDevice->GetHandle().destroyFence(m_inFlightFences[i]);
         }
+        for (auto semaphore : m_renderFinishedSemaphores)
+            m_vkDevice->GetHandle().destroySemaphore(semaphore);
     }
 
     void VKSynchronization::WaitIdle() const

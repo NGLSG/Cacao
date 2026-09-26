@@ -15,7 +15,12 @@ namespace Cacao
         case SamplerAddressMode::MirroredRepeat:    return GL_MIRRORED_REPEAT;
         case SamplerAddressMode::ClampToEdge:       return GL_CLAMP_TO_EDGE;
         case SamplerAddressMode::ClampToBorder:     return GL_CLAMP_TO_BORDER;
-        case SamplerAddressMode::MirrorClampToEdge: return GL_MIRROR_CLAMP_TO_EDGE;
+        case SamplerAddressMode::MirrorClampToEdge:
+#ifdef CACAO_GLES
+            throw std::runtime_error("MirrorClampToEdge is unavailable on GLES without an extension");
+#else
+            return GL_MIRROR_CLAMP_TO_EDGE;
+#endif
         default:                                    return GL_REPEAT;
         }
     }

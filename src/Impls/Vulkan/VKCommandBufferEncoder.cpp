@@ -5,6 +5,7 @@
 #include "Impls/Vulkan/VKBuffer.h"
 #include "Impls/Vulkan/VKDevice.h"
 #include "Impls/Vulkan/VKPipeline.h"
+#include "Impls/Vulkan/VKLegacyRenderPass.h"
 #include "Impls/Vulkan/VKTexture.h"
 #include "Impls/Vulkan/VKPipelineLayout.h"
 #include "Impls/Vulkan/VKSampler.h"
@@ -212,14 +213,32 @@ namespace Cacao
         m_device = std::dynamic_pointer_cast<VKDevice>(device);
     }
 
+    VKCommandBufferEncoder::~VKCommandBufferEncoder()
+    {
+        ClearLegacyResources();
+    }
+
+    void VKCommandBufferEncoder::ClearLegacyResources()
+    {
+        if (!m_device) return;
+        for (auto framebuffer : m_legacyFramebuffers)
+            m_device->GetHandle().destroyFramebuffer(framebuffer);
+        for (auto renderPass : m_legacyRenderPasses)
+            m_device->GetHandle().destroyRenderPass(renderPass);
+        m_legacyFramebuffers.clear();
+        m_legacyRenderPasses.clear();
+    }
+
     void VKCommandBufferEncoder::Free()
     {
         m_device->FreeCommandBuffer(shared_from_this());
+        ClearLegacyResources();
     }
 
     void VKCommandBufferEncoder::Reset()
     {
         m_device->ResetCommandBuffer(shared_from_this());
+        ClearLegacyResources();
     }
 
     void VKCommandBufferEncoder::ReturnToPool()
@@ -254,13 +273,155 @@ namespace Cacao
 
     void VKCommandBufferEncoder::BeginRendering(const RenderingInfo& info)
     {
+        if (!m_device->UsesDynamicRendering())
+        {
+            VKLegacyRenderPassDesc desc{};
+            std::vector<vk::ImageView> views;
+            std::vector<vk::ClearValue> clearValues;
+            uint32_t framebufferWidth = 0;
+            uint32_t framebufferHeight = 0;
+            bool hasSampleCount = false;
+            auto addView = [&](const Ref<Texture>& source) -> vk::ImageView {
+                auto texture = std::dynamic_pointer_cast<VKTexture>(source);
+                if (!texture) throw std::runtime_error("Legacy render pass requires a Vulkan texture");
+                texture->CreateDefaultViewIfNeeded();
+                auto view = std::dynamic_pointer_cast<VKTextureView>(texture->GetDefaultView());
+                if (!view) throw std::runtime_error("Legacy render pass texture has no image view");
+                const auto samples = VKConverter::ConvertSampleCount(
+                    static_cast<uint32_t>(texture->GetSampleCount()));
+                if (hasSampleCount && samples != desc.samples)
+                    throw std::runtime_error("Legacy render pass attachments have different sample counts");
+                desc.samples = samples;
+                hasSampleCount = true;
+                if (framebufferWidth && (framebufferWidth != texture->GetWidth() ||
+                                         framebufferHeight != texture->GetHeight()))
+                    throw std::runtime_error("Legacy render pass attachments have different extents");
+                framebufferWidth = texture->GetWidth();
+                framebufferHeight = texture->GetHeight();
+                return view->GetHandle();
+            };
+            auto loadOp = [](AttachmentLoadOp op) {
+                switch (op) {
+                case AttachmentLoadOp::Load: return vk::AttachmentLoadOp::eLoad;
+                case AttachmentLoadOp::Clear: return vk::AttachmentLoadOp::eClear;
+                default: return vk::AttachmentLoadOp::eDontCare;
+                }
+            };
+            auto storeOp = [](AttachmentStoreOp op) {
+                return op == AttachmentStoreOp::Store ? vk::AttachmentStoreOp::eStore
+                                                     : vk::AttachmentStoreOp::eDontCare;
+            };
+            for (const auto& attachment : info.ColorAttachments)
+            {
+                desc.colorFormats.push_back(attachment.Texture
+                    ? VKConverter::Convert(attachment.Texture->GetFormat()) : vk::Format::eUndefined);
+                desc.colorLoadOps.push_back(loadOp(attachment.LoadOp));
+                desc.colorStoreOps.push_back(storeOp(attachment.StoreOp));
+                if (attachment.Texture)
+                {
+                    views.push_back(addView(attachment.Texture));
+                    clearValues.emplace_back(vk::ClearColorValue(std::array<float, 4>{
+                        attachment.ClearValue.Color[0], attachment.ClearValue.Color[1],
+                        attachment.ClearValue.Color[2], attachment.ClearValue.Color[3]}));
+                }
+            }
+            const auto* depth = info.DepthAttachment && info.DepthAttachment->Texture
+                ? info.DepthAttachment.get() : nullptr;
+            const auto* stencil = info.StencilAttachment && info.StencilAttachment->Texture
+                ? info.StencilAttachment.get() : nullptr;
+            if (depth && stencil && depth->Texture != stencil->Texture)
+                throw std::runtime_error("Vulkan 1.1 requires one shared depth-stencil attachment");
+            if (depth || stencil)
+            {
+                const auto& texture = depth ? depth->Texture : stencil->Texture;
+                desc.depthStencilFormat = VKConverter::Convert(texture->GetFormat());
+                desc.depthLoadOp = depth ? loadOp(depth->LoadOp) : vk::AttachmentLoadOp::eDontCare;
+                desc.depthStoreOp = depth ? storeOp(depth->StoreOp) : vk::AttachmentStoreOp::eDontCare;
+                desc.stencilLoadOp = stencil ? loadOp(stencil->LoadOp) : vk::AttachmentLoadOp::eDontCare;
+                desc.stencilStoreOp = stencil ? storeOp(stencil->StoreOp) : vk::AttachmentStoreOp::eDontCare;
+                views.push_back(addView(texture));
+                const auto& depthClear = depth ? depth->ClearDepthStencil :
+                    stencil->ClearDepthStencil;
+                const auto& stencilClear = stencil ? stencil->ClearDepthStencil :
+                    depth->ClearDepthStencil;
+                clearValues.emplace_back(vk::ClearDepthStencilValue(
+                    depthClear.Depth, stencilClear.Stencil));
+            }
+            if (views.empty())
+                throw std::runtime_error("Legacy render pass requires an attachment");
+            if (info.RenderArea.OffsetX < 0 || info.RenderArea.OffsetY < 0 ||
+                static_cast<uint64_t>(info.RenderArea.OffsetX) + info.RenderArea.Width > framebufferWidth ||
+                static_cast<uint64_t>(info.RenderArea.OffsetY) + info.RenderArea.Height > framebufferHeight)
+                throw std::runtime_error("Legacy render area exceeds its attachments");
+
+            vk::RenderPass pass = CreateVKLegacyRenderPass(m_device->GetHandle(), desc);
+            vk::Framebuffer framebuffer{};
+            try
+            {
+                vk::FramebufferCreateInfo fbInfo{};
+                fbInfo.renderPass = pass;
+                fbInfo.attachmentCount = static_cast<uint32_t>(views.size());
+                fbInfo.pAttachments = views.data();
+                fbInfo.width = framebufferWidth;
+                fbInfo.height = framebufferHeight;
+                fbInfo.layers = info.LayerCount;
+                framebuffer = m_device->GetHandle().createFramebuffer(fbInfo);
+                vk::RenderPassBeginInfo beginInfo{};
+                beginInfo.renderPass = pass;
+                beginInfo.framebuffer = framebuffer;
+                beginInfo.renderArea = vk::Rect2D(
+                    {info.RenderArea.OffsetX, info.RenderArea.OffsetY},
+                    {info.RenderArea.Width, info.RenderArea.Height});
+                beginInfo.clearValueCount = static_cast<uint32_t>(clearValues.size());
+                beginInfo.pClearValues = clearValues.data();
+                m_commandBuffer.beginRenderPass(beginInfo, vk::SubpassContents::eInline);
+            }
+            catch (...)
+            {
+                if (framebuffer) m_device->GetHandle().destroyFramebuffer(framebuffer);
+                m_device->GetHandle().destroyRenderPass(pass);
+                throw;
+            }
+            m_legacyRenderPasses.push_back(pass);
+            m_legacyFramebuffers.push_back(framebuffer);
+            return;
+        }
         vk::RenderingInfo renderInfo = ConvertRenderingInfoBegin(info);
+#ifdef __ANDROID__
+        auto begin = reinterpret_cast<PFN_vkCmdBeginRenderingKHR>(
+            m_device->GetHandle().getProcAddr("vkCmdBeginRenderingKHR"));
+        if (!begin)
+            begin = reinterpret_cast<PFN_vkCmdBeginRenderingKHR>(
+                m_device->GetHandle().getProcAddr("vkCmdBeginRendering"));
+        if (!begin)
+            throw std::runtime_error("Vulkan dynamic rendering is unavailable");
+        static_assert(sizeof(vk::RenderingInfo) == sizeof(VkRenderingInfo));
+        begin(static_cast<VkCommandBuffer>(m_commandBuffer),
+              reinterpret_cast<const VkRenderingInfo*>(&renderInfo));
+#else
         m_commandBuffer.beginRendering(renderInfo);
+#endif
     }
 
     void VKCommandBufferEncoder::EndRendering()
     {
+        if (!m_device->UsesDynamicRendering())
+        {
+            m_commandBuffer.endRenderPass();
+            return;
+        }
+#ifdef __ANDROID__
+        auto end = reinterpret_cast<PFN_vkCmdEndRenderingKHR>(
+            m_device->GetHandle().getProcAddr("vkCmdEndRenderingKHR"));
+        if (!end)
+            end = reinterpret_cast<PFN_vkCmdEndRenderingKHR>(
+                m_device->GetHandle().getProcAddr("vkCmdEndRendering"));
+        if (!end)
+            throw std::runtime_error("Vulkan dynamic rendering is unavailable");
+        end(static_cast<VkCommandBuffer>(m_commandBuffer));
+#else
         m_commandBuffer.endRendering();
+#endif
     }
 
     void VKCommandBufferEncoder::BindGraphicsPipeline(const Ref<GraphicsPipeline>& pipeline)

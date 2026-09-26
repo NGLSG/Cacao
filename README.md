@@ -6,7 +6,7 @@ A multi-backend GPU Rendering Hardware Interface (RHI) abstraction layer for C++
 
 | Backend | Status | Notes |
 |---------|--------|-------|
-| Vulkan | Ready | Primary backend, Vulkan 1.3+ |
+| Vulkan | Ready | Primary backend; Vulkan 1.1 runtime minimum, with a legacy RenderPass path |
 | DirectX 12 | Ready | Windows 10+, Feature Level 12.0 |
 | DirectX 11 | Ready | Windows 7+, Feature Level 11.0 |
 | OpenGL 4.5 | Ready | Desktop GL 4.5 Core |

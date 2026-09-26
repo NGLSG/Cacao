@@ -27,10 +27,13 @@ namespace Cacao
 
         auto adapter = device->GetParentAdapter();
         auto vkAdapter = std::dynamic_pointer_cast<class VKAdapter>(adapter);
-        // Get RT properties would require physical device - for now use common defaults
-        uint32_t handleSize = 32; // VK default shaderGroupHandleSize
-        uint32_t handleAlignment = 64; // shaderGroupHandleAlignment
-        uint32_t baseAlignment = 64; // shaderGroupBaseAlignment
+        vkGetPhysicalDeviceProperties2(
+            static_cast<VkPhysicalDevice>(vkAdapter->GetPhysicalDevice()), &props2);
+        const uint32_t handleSize = rtProps.shaderGroupHandleSize;
+        const uint32_t handleAlignment = rtProps.shaderGroupHandleAlignment;
+        const uint32_t baseAlignment = rtProps.shaderGroupBaseAlignment;
+        if (!handleSize || !handleAlignment || !baseAlignment)
+            throw std::runtime_error("VKShaderBindingTable: invalid ray tracing alignment properties");
 
         m_entrySize = AlignUp(handleSize, handleAlignment);
         uint32_t totalGroups = rayGenCount + missCount + hitGroupCount + callableCount;
@@ -61,7 +64,8 @@ namespace Cacao
         m_buffer = device->CreateBuffer(
             BufferBuilder()
             .SetSize(totalSize)
-            .SetUsage(BufferUsageFlags::StorageBuffer | BufferUsageFlags::TransferSrc)
+            .SetUsage(BufferUsageFlags::ShaderBindingTable |
+                      BufferUsageFlags::ShaderDeviceAddress | BufferUsageFlags::TransferSrc)
             .SetMemoryUsage(BufferMemoryUsage::CpuToGpu)
             .Build());
         if (!m_buffer)
@@ -80,8 +84,8 @@ namespace Cacao
         for (uint32_t i = 0; i < hitGroupCount; i++)
             memcpy(data + m_hitGroupOffset + i * m_entrySize, handles.data() + (groupIdx++) * handleSize, handleSize);
 
-        m_buffer->Unmap();
         m_buffer->Flush();
+        m_buffer->Unmap();
 
         m_missCount = missCount;
         m_hitGroupCount = hitGroupCount;

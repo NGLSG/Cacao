@@ -91,6 +91,6 @@ namespace Cacao
 
     Ref<ShaderCompiler> GLInstance::CreateShaderCompiler()
     {
-        return ShaderCompiler::Create(BackendType::OpenGL);
+        return ShaderCompiler::Create(GetType());
     }
 }

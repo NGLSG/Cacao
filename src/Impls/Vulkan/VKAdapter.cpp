@@ -2,6 +2,8 @@
 #include "Instance.h"
 #include "Impls/Vulkan/VKDevice.h"
 #include "Impls/Vulkan/VKInstance.h"
+#include <algorithm>
+#include <cstring>
 namespace Cacao
 {
     uint32_t VKAdapter::GetTotalGPUMemory() const
@@ -68,14 +70,47 @@ namespace Cacao
         switch (feature)
         {
         case DeviceFeature::RayTracing:
+        case DeviceFeature::RayTracingPipeline:
+        case DeviceFeature::RayTracingQuery:
+        case DeviceFeature::AccelerationStructure:
             {
+                const uint32_t apiVersion = std::min(m_instance->GetApiVersion(),
+                    static_cast<uint32_t>(m_physicalDevice.getProperties().apiVersion));
+                if (apiVersion < VK_API_VERSION_1_2) return false;
+                const auto extensions = m_physicalDevice.enumerateDeviceExtensionProperties();
+                auto hasExtension = [&](const char* name) {
+                    return std::any_of(extensions.begin(), extensions.end(),
+                        [&](const vk::ExtensionProperties& ext) {
+                            return std::strcmp(ext.extensionName.data(), name) == 0;
+                        });
+                };
+                if (!hasExtension(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) ||
+                    !hasExtension(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME))
+                    return false;
+                const bool needsPipeline = feature != DeviceFeature::AccelerationStructure;
+                const bool needsQuery = feature == DeviceFeature::RayTracingQuery;
+                if (needsQuery && !hasExtension(VK_KHR_RAY_QUERY_EXTENSION_NAME))
+                    return false;
+                if (needsPipeline && !needsQuery &&
+                    !hasExtension(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME))
+                    return false;
+
                 vk::PhysicalDeviceRayTracingPipelineFeaturesKHR rayTracingFeatures{};
+                vk::PhysicalDeviceRayQueryFeaturesKHR rayQueryFeatures{};
                 vk::PhysicalDeviceAccelerationStructureFeaturesKHR accelerationStructureFeatures{};
+                vk::PhysicalDeviceVulkan12Features features12{};
                 vk::PhysicalDeviceFeatures2 features2{};
-                features2.setPNext(&rayTracingFeatures);
-                rayTracingFeatures.setPNext(&accelerationStructureFeatures);
+                features2.pNext = &features12;
+                features12.pNext = &accelerationStructureFeatures;
+                if (needsQuery)
+                    accelerationStructureFeatures.pNext = &rayQueryFeatures;
+                else if (needsPipeline)
+                    accelerationStructureFeatures.pNext = &rayTracingFeatures;
                 m_physicalDevice.getFeatures2(&features2);
-                return rayTracingFeatures.rayTracingPipeline && accelerationStructureFeatures.accelerationStructure;
+                return features12.bufferDeviceAddress &&
+                    accelerationStructureFeatures.accelerationStructure &&
+                    (!needsQuery || rayQueryFeatures.rayQuery) &&
+                    (!needsPipeline || needsQuery || rayTracingFeatures.rayTracingPipeline);
             }
         case DeviceFeature::MeshShader:
         case DeviceFeature::TaskShader:

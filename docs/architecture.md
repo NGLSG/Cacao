@@ -82,7 +82,7 @@ Undefined ──┬── RenderTarget ──── Present
 .slang file
     │
     ▼ (Slang Compiler)
-    ├── Vulkan: SPIR-V 1.5
+    ├── Vulkan: SPIR-V 1.3
     ├── DX12:   DXIL (SM 6.6)
     ├── DX11:   DXBC (SM 5.0)
     ├── GL:     GLSL 4.50 (+ Vulkan→GL fixup)

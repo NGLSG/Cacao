@@ -17,7 +17,10 @@ namespace Cacao
         if (info.CompatibleSurface)
         {
             if (auto glSurface = std::dynamic_pointer_cast<GLSurface>(info.CompatibleSurface))
+            {
+                m_surface = glSurface;
                 m_hdc = glSurface->GetNativeHDC();
+            }
         }
     }
 
@@ -30,10 +33,8 @@ namespace Cacao
 
     Result GLSwapchain::Present(const Ref<Queue>&, const Ref<Synchronization>&, uint32_t)
     {
-#ifdef _WIN32
-        if (m_hdc)
-            SwapBuffers(static_cast<HDC>(m_hdc));
-#endif
+        if (!m_surface) return Result::Error;
+        m_surface->SwapBuffers();
         m_currentIndex = (m_currentIndex + 1) % GetImageCount();
         return Result::Success;
     }

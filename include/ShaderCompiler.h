@@ -1,6 +1,6 @@
 #ifndef CACAO_CACAOSHADERCOMPILER_H
 #define CACAO_CACAOSHADERCOMPILER_H
-#include <slang/slang.h>
+#include <slang.h>
 #include "ShaderModule.h"
 #include "slang-com-ptr.h"
 using namespace slang;

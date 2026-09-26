@@ -1,5 +1,6 @@
 #include <Impls/Vulkan/VKDevice.h>
 #include <algorithm>
+#include <cstdlib>
 #include <cstring>
 #include "Buffer.h"
 #include "Impls/Vulkan/VKAdapter.h"
@@ -10,6 +11,7 @@
 #include "Impls/Vulkan/VKInstance.h"
 #include "Impls/Vulkan/VKPipeline.h"
 #include "Impls/Vulkan/VKPipelineLayout.h"
+#include "Impls/Vulkan/VKPipelineCache.h"
 #include "Impls/Vulkan/VKQueryPool.h"
 #include "Impls/Vulkan/VKQueue.h"
 #include "Impls/Vulkan/VKSampler.h"
@@ -22,6 +24,9 @@
 #include "Impls/Vulkan/VKAccelerationStructure.h"
 #include "Impls/Vulkan/VKRayTracingPipeline.h"
 #include "Impls/Vulkan/VKShaderBindingTable.h"
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 
 namespace Cacao
 {
@@ -38,7 +43,28 @@ namespace Cacao
             throw std::runtime_error("VKDevice created with null adapter");
         }
         m_parentAdapter = adapter;
-        auto pyDevice = std::dynamic_pointer_cast<VKAdapter>(adapter)->GetPhysicalDevice();
+        auto vkAdapter = std::dynamic_pointer_cast<VKAdapter>(adapter);
+        if (!vkAdapter) throw std::runtime_error("VKDevice requires a Vulkan adapter");
+        auto pyDevice = vkAdapter->GetPhysicalDevice();
+        m_apiVersion = std::min(vkAdapter->GetInstance()->GetApiVersion(),
+                                static_cast<uint32_t>(pyDevice.getProperties().apiVersion));
+        if (m_apiVersion < VK_API_VERSION_1_1)
+            throw std::runtime_error("Cacao Vulkan requires Vulkan 1.1");
+        const char* forceVulkan11Value = std::getenv("CACAO_VK_FORCE_1_1");
+        const bool forceVulkan11 = forceVulkan11Value &&
+            std::strcmp(forceVulkan11Value, "1") == 0;
+        if (forceVulkan11) m_apiVersion = VK_API_VERSION_1_1;
+        const auto availableExtensions = pyDevice.enumerateDeviceExtensionProperties();
+        auto hasExtension = [&](const char* name) {
+            return std::any_of(availableExtensions.begin(), availableExtensions.end(),
+                [&](const vk::ExtensionProperties& extension) {
+                    return std::strcmp(extension.extensionName.data(), name) == 0;
+                });
+        };
+        auto requireExtension = [&](const char* name) {
+            if (!hasExtension(name))
+                throw std::runtime_error(std::string("Vulkan device extension unavailable: ") + name);
+        };
         int presentQueueFamily = -1;
         if (createInfo.CompatibleSurface)
             presentQueueFamily = std::dynamic_pointer_cast<VKSurface>(createInfo.CompatibleSurface)->
@@ -59,26 +85,66 @@ namespace Cacao
             m_queueFamilyIndices.push_back(queueFamilyIndex);
         }
         vk::PhysicalDeviceFeatures features10{};
-        vk::PhysicalDeviceVulkan11Features features11{};
-        features11.shaderDrawParameters = VK_TRUE;
         vk::PhysicalDeviceVulkan12Features features12{};
-        features12.timelineSemaphore = VK_TRUE;
-        vk::PhysicalDeviceVulkan13Features features13{};
-        features13.dynamicRendering = VK_TRUE;
+        vk::PhysicalDeviceDynamicRenderingFeatures dynamicFeatures{};
         vk::PhysicalDeviceMeshShaderFeaturesEXT meshFeatures{};
         vk::PhysicalDeviceRayTracingPipelineFeaturesKHR rtPipelineFeatures{};
+        vk::PhysicalDeviceRayQueryFeaturesKHR rayQueryFeatures{};
         vk::PhysicalDeviceAccelerationStructureFeaturesKHR asFeatures{};
         vk::PhysicalDeviceFragmentShadingRateFeaturesKHR vrsFeatures{};
-        std::vector<const char*> extensions = {
-            VK_KHR_SWAPCHAIN_EXTENSION_NAME,
-            VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME,
-            VK_KHR_MAINTENANCE2_EXTENSION_NAME,
-            VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME
-        };
+        requireExtension(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+        std::vector<const char*> extensions = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+        const bool dynamicCore = m_apiVersion >= VK_API_VERSION_1_3;
+        const bool dynamicKhr = !dynamicCore && hasExtension(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME)
+            && (m_apiVersion >= VK_API_VERSION_1_2 ||
+                (hasExtension(VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME) &&
+                 hasExtension(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME)));
+        if (!forceVulkan11 && (dynamicCore || dynamicKhr)) {
+            vk::PhysicalDeviceFeatures2 supported{};
+            supported.pNext = &dynamicFeatures;
+            pyDevice.getFeatures2(&supported);
+            m_dynamicRendering = dynamicFeatures.dynamicRendering == VK_TRUE;
+            m_dynamicRenderingExtension = m_dynamicRendering && dynamicKhr;
+            if (m_dynamicRenderingExtension) {
+                extensions.push_back(VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME);
+                if (m_apiVersion < VK_API_VERSION_1_2) {
+                    extensions.push_back(VK_KHR_DEPTH_STENCIL_RESOLVE_EXTENSION_NAME);
+                    extensions.push_back(VK_KHR_CREATE_RENDERPASS_2_EXTENSION_NAME);
+                }
+            }
+        }
+        dynamicFeatures.dynamicRendering = m_dynamicRendering ? VK_TRUE : VK_FALSE;
+        if (m_apiVersion >= VK_API_VERSION_1_2 && !forceVulkan11) {
+            vk::PhysicalDeviceVulkan12Features supported12{};
+            vk::PhysicalDeviceFeatures2 supported{};
+            supported.pNext = &supported12;
+            pyDevice.getFeatures2(&supported);
+            m_timelineSemaphore = supported12.timelineSemaphore == VK_TRUE;
+            features12.timelineSemaphore = m_timelineSemaphore ? VK_TRUE : VK_FALSE;
+        }
         for (const auto& feature : createInfo.EnabledFeatures)
         {
+            if (m_apiVersion < VK_API_VERSION_1_2 &&
+                (feature == DeviceFeature::BindlessDescriptors ||
+                 feature == DeviceFeature::BufferDeviceAddress ||
+                 feature == DeviceFeature::RayTracingPipeline ||
+                 feature == DeviceFeature::RayTracingQuery ||
+                 feature == DeviceFeature::AccelerationStructure))
+                throw std::runtime_error("Requested Vulkan feature requires Vulkan 1.2");
+            if ((feature == DeviceFeature::RayTracingPipeline ||
+                 feature == DeviceFeature::RayTracingQuery ||
+                 feature == DeviceFeature::AccelerationStructure) &&
+                !adapter->IsFeatureSupported(feature))
+                throw std::runtime_error("Requested Vulkan ray tracing feature is unsupported");
             switch (feature)
             {
+            case DeviceFeature::DrawIndirectCount:
+                if (m_apiVersion >= VK_API_VERSION_1_2)
+                    features12.drawIndirectCount = VK_TRUE;
+                else
+                    extensions.push_back(VK_KHR_DRAW_INDIRECT_COUNT_EXTENSION_NAME);
+                m_drawIndirectCount = true;
+                break;
             case DeviceFeature::GeometryShader:
                 features10.geometryShader = VK_TRUE;
                 break;
@@ -107,7 +173,7 @@ namespace Cacao
                 break;
             case DeviceFeature::BufferDeviceAddress:
                 features12.bufferDeviceAddress = VK_TRUE;
-                extensions.push_back(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME);
+                m_bufferDeviceAddress = true;
                 break;
             case DeviceFeature::TextureCompressionBC:
                 features10.textureCompressionBC = VK_TRUE;
@@ -123,16 +189,27 @@ namespace Cacao
             case DeviceFeature::RayTracingPipeline:
                 rtPipelineFeatures.rayTracingPipeline = VK_TRUE;
                 extensions.push_back(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME);
+                asFeatures.accelerationStructure = VK_TRUE;
+                extensions.push_back(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
                 extensions.push_back(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
                 features12.bufferDeviceAddress = VK_TRUE;
-                extensions.push_back(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME);
+                m_bufferDeviceAddress = true;
+                break;
+            case DeviceFeature::RayTracingQuery:
+                rayQueryFeatures.rayQuery = VK_TRUE;
+                extensions.push_back(VK_KHR_RAY_QUERY_EXTENSION_NAME);
+                asFeatures.accelerationStructure = VK_TRUE;
+                extensions.push_back(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
+                extensions.push_back(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
+                features12.bufferDeviceAddress = VK_TRUE;
+                m_bufferDeviceAddress = true;
                 break;
             case DeviceFeature::AccelerationStructure:
                 asFeatures.accelerationStructure = VK_TRUE;
                 extensions.push_back(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
                 extensions.push_back(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
                 features12.bufferDeviceAddress = VK_TRUE;
-                extensions.push_back(VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME);
+                m_bufferDeviceAddress = true;
                 break;
             case DeviceFeature::VariableRateShading:
                 vrsFeatures.pipelineFragmentShadingRate = VK_TRUE;
@@ -151,6 +228,7 @@ namespace Cacao
         std::sort(extensions.begin(), extensions.end(), [](const char* a, const char* b) { return strcmp(a, b) < 0; });
         extensions.erase(std::unique(extensions.begin(), extensions.end(), 
             [](const char* a, const char* b) { return strcmp(a, b) == 0; }), extensions.end());
+        for (const char* extension : extensions) requireExtension(extension);
 
         vk::PhysicalDeviceFeatures2 features2{};
         features2.features = features10;
@@ -161,13 +239,13 @@ namespace Cacao
             structure.pNext = pNextChain;
             pNextChain = &structure;
         };
-        ChainStruct(features11);
-        ChainStruct(features12);
-        ChainStruct(features13);
-        ChainStruct(meshFeatures);
-        ChainStruct(rtPipelineFeatures);
-        ChainStruct(asFeatures);
-        ChainStruct(vrsFeatures);
+        if (m_apiVersion >= VK_API_VERSION_1_2) ChainStruct(features12);
+        if (m_dynamicRendering) ChainStruct(dynamicFeatures);
+        if (meshFeatures.meshShader || meshFeatures.taskShader) ChainStruct(meshFeatures);
+        if (rtPipelineFeatures.rayTracingPipeline) ChainStruct(rtPipelineFeatures);
+        if (rayQueryFeatures.rayQuery) ChainStruct(rayQueryFeatures);
+        if (asFeatures.accelerationStructure) ChainStruct(asFeatures);
+        if (vrsFeatures.pipelineFragmentShadingRate) ChainStruct(vrsFeatures);
         ChainStruct(features2);
         printf("VK Device: extensions=%zu, asFeature=%d, rtFeature=%d, bufAddr=%d\n",
             extensions.size(), 
@@ -188,6 +266,14 @@ namespace Cacao
         {
             throw std::runtime_error("Failed to create Vulkan logical device");
         }
+#ifdef __ANDROID__
+        __android_log_print(ANDROID_LOG_INFO, "CacaoVulkan",
+            "device API %u.%u, render path %s, timeline %s",
+            VK_API_VERSION_MAJOR(m_apiVersion), VK_API_VERSION_MINOR(m_apiVersion),
+            m_dynamicRendering ? (m_dynamicRenderingExtension ? "dynamic KHR" : "dynamic core")
+                               : "legacy RenderPass",
+            m_timelineSemaphore ? "on" : "off");
+#endif
         m_graphicsQueueFamilyIndex = std::dynamic_pointer_cast<VKAdapter>(adapter)->
             FindQueueFamilyIndex(QueueType::Graphics);
         VmaAllocatorCreateInfo allocatorInfo{};
@@ -195,7 +281,12 @@ namespace Cacao
         allocatorInfo.device = m_Device;
         allocatorInfo.instance = std::dynamic_pointer_cast<VKAdapter>(m_parentAdapter)->GetInstance()->
             GetVulkanInstance();
-        allocatorInfo.vulkanApiVersion = VK_API_VERSION_1_3;
+#ifdef __ANDROID__
+        // Android VMA is compiled with VMA_VULKAN_VERSION=1.1.
+        allocatorInfo.vulkanApiVersion = VK_API_VERSION_1_1;
+#else
+        allocatorInfo.vulkanApiVersion = m_apiVersion;
+#endif
         if (features12.bufferDeviceAddress)
             allocatorInfo.flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
         if (vmaCreateAllocator(&allocatorInfo, &m_allocator) != VK_SUCCESS)
@@ -406,6 +497,8 @@ namespace Cacao
 
     Ref<TimelineSemaphore> VKDevice::CreateTimelineSemaphore(uint64_t initialValue)
     {
+        if (!m_timelineSemaphore)
+            throw std::runtime_error("Timeline semaphores are unsupported by this Vulkan device");
         return std::make_shared<VKTimelineSemaphore>(std::static_pointer_cast<VKDevice>(shared_from_this()), initialValue);
     }
 

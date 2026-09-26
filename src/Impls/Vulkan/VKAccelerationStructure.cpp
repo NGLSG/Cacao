@@ -1,9 +1,17 @@
 #include "Impls/Vulkan/VKAccelerationStructure.h"
 #include "Impls/Vulkan/VKDevice.h"
 #include "Impls/Vulkan/VKBuffer.h"
+#include "Impls/Vulkan/VKOptionalCommands.h"
 
 namespace Cacao
 {
+    static VkDeviceAddress GetOptionalBufferAddress(vk::Device device,
+                                                     const VkBufferDeviceAddressInfo& info)
+    {
+        auto getAddress = ResolveVKOptionalCommand<PFN_vkGetBufferDeviceAddress>(
+            device, "vkGetBufferDeviceAddress", "vkGetBufferDeviceAddressKHR");
+        return getAddress(static_cast<VkDevice>(device), &info);
+    }
     VKAccelerationStructure::VKAccelerationStructure(
         const Ref<Device>& device, const AccelerationStructureCreateInfo& info)
         : m_type(info.Type), m_device(device)
@@ -152,13 +160,14 @@ namespace Cacao
                 dst[i].flags = static_cast<VkGeometryInstanceFlagsKHR>(src.Flags);
                 dst[i].accelerationStructureReference = src.AccelerationStructureAddress;
             }
+            vmaFlushAllocation(allocator, m_instanceAllocation, 0, VK_WHOLE_SIZE);
             vmaUnmapMemory(allocator, m_instanceAllocation);
 
             VkBufferDeviceAddressInfo instAddrInfo = {};
             instAddrInfo.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
             instAddrInfo.buffer = m_instanceBuffer;
             m_geometries[0].geometry.instances.data.deviceAddress =
-                vkGetBufferDeviceAddress(static_cast<VkDevice>(dev), &instAddrInfo);
+                GetOptionalBufferAddress(dev, instAddrInfo);
         }
     }
 
@@ -211,8 +220,8 @@ namespace Cacao
         scratchAddrInfo.buffer = m_scratchBuffer;
         auto vkDevice = std::dynamic_pointer_cast<VKDevice>(m_device);
         if (vkDevice)
-            info.scratchData.deviceAddress = vkGetBufferDeviceAddress(
-                static_cast<VkDevice>(vkDevice->GetHandle()), &scratchAddrInfo);
+            info.scratchData.deviceAddress = GetOptionalBufferAddress(
+                vkDevice->GetHandle(), scratchAddrInfo);
 
         return info;
     }

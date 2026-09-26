@@ -8,6 +8,7 @@
 #include "Impls/Vulkan/VKRayTracingPipeline.h"
 #include "Impls/Vulkan/VKDescriptorSet.h"
 #include "Impls/Vulkan/VKPipelineLayout.h"
+#include "Impls/Vulkan/VKOptionalCommands.h"
 
 namespace Cacao
 {
@@ -35,22 +36,32 @@ namespace Cacao
                                                     const Ref<Buffer>& countBuffer, uint64_t countOffset,
                                                     uint32_t maxDrawCount, uint32_t stride)
     {
+        if (!m_device->m_drawIndirectCount)
+            throw std::runtime_error("DrawIndirectCount was not enabled for this Vulkan device");
         auto* vkArg = static_cast<VKBuffer*>(argBuffer.get());
         auto* vkCount = static_cast<VKBuffer*>(countBuffer.get());
-        m_commandBuffer.drawIndirectCount(vkArg->GetHandle(), offset,
-                                           vkCount->GetHandle(), countOffset,
-                                           maxDrawCount, stride);
+        auto draw = ResolveVKOptionalCommand<PFN_vkCmdDrawIndirectCount>(
+            m_device->GetHandle(), "vkCmdDrawIndirectCount", "vkCmdDrawIndirectCountKHR");
+        draw(static_cast<VkCommandBuffer>(m_commandBuffer),
+             static_cast<VkBuffer>(vkArg->GetHandle()), offset,
+             static_cast<VkBuffer>(vkCount->GetHandle()), countOffset,
+             maxDrawCount, stride);
     }
 
     void VKCommandBufferEncoder::DrawIndexedIndirectCount(const Ref<Buffer>& argBuffer, uint64_t offset,
                                                            const Ref<Buffer>& countBuffer, uint64_t countOffset,
                                                            uint32_t maxDrawCount, uint32_t stride)
     {
+        if (!m_device->m_drawIndirectCount)
+            throw std::runtime_error("DrawIndirectCount was not enabled for this Vulkan device");
         auto* vkArg = static_cast<VKBuffer*>(argBuffer.get());
         auto* vkCount = static_cast<VKBuffer*>(countBuffer.get());
-        m_commandBuffer.drawIndexedIndirectCount(vkArg->GetHandle(), offset,
-                                                  vkCount->GetHandle(), countOffset,
-                                                  maxDrawCount, stride);
+        auto draw = ResolveVKOptionalCommand<PFN_vkCmdDrawIndexedIndirectCount>(
+            m_device->GetHandle(), "vkCmdDrawIndexedIndirectCount", "vkCmdDrawIndexedIndirectCountKHR");
+        draw(static_cast<VkCommandBuffer>(m_commandBuffer),
+             static_cast<VkBuffer>(vkArg->GetHandle()), offset,
+             static_cast<VkBuffer>(vkCount->GetHandle()), countOffset,
+             maxDrawCount, stride);
     }
 
     void VKCommandBufferEncoder::DispatchMesh(uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ)
@@ -153,8 +164,9 @@ namespace Cacao
         auto vkDev = std::dynamic_pointer_cast<VKDevice>(m_device);
         static auto fn = reinterpret_cast<PFN_vkCmdBuildAccelerationStructuresKHR>(
             vkGetDeviceProcAddr(static_cast<VkDevice>(vkDev->GetHandle()), "vkCmdBuildAccelerationStructuresKHR"));
-        if (fn)
-            fn(static_cast<VkCommandBuffer>(m_commandBuffer), 1, &buildInfo, &pRangeInfos);
+        if (!fn)
+            throw std::runtime_error("vkCmdBuildAccelerationStructuresKHR unavailable");
+        fn(static_cast<VkCommandBuffer>(m_commandBuffer), 1, &buildInfo, &pRangeInfos);
     }
 
     void VKCommandBufferEncoder::CopyTexture2D(

@@ -39,7 +39,11 @@ namespace Cacao
         bool cullEnabled = true;
         GLenum frontFace = GL_CCW;
 
+#ifdef CACAO_GLES
+        GLenum polygonMode = 0;
+#else
         GLenum polygonMode = GL_FILL;
+#endif
         GLenum topology = GL_TRIANGLES;
     };
 

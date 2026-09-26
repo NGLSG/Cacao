@@ -5,6 +5,7 @@
 namespace Cacao
 {
     class Instance;
+    class VKInstance;
 }
 namespace Cacao
 {
@@ -14,6 +15,7 @@ namespace Cacao
         friend class VKSurface;
         friend class VKInstance;
         friend class VKDevice;
+        friend class VKShaderBindingTable;
         vk::PhysicalDevice m_physicalDevice;
         AdapterProperties m_properties;
         AdapterType m_adapterType;

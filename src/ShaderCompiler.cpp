@@ -34,7 +34,8 @@ namespace Cacao
         {
         case BackendType::Vulkan:
             targetDesc.format = SLANG_SPIRV;
-            targetDesc.profile = m_globalSession->findProfile("spirv_1_5");
+            // The default shader profile must also run on the Vulkan 1.1 path.
+            targetDesc.profile = m_globalSession->findProfile("spirv_1_3");
             break;
         case BackendType::DirectX12:
             targetDesc.format = SLANG_DXIL;
@@ -70,6 +71,24 @@ namespace Cacao
     std::shared_ptr<ShaderModule> ShaderCompiler::CompileOrLoad(
         const Ref<Device>& device, const ShaderCreateInfo& info)
     {
+        // Keep the Vulkan 1.1-compatible default profile for ordinary shaders.
+        // Ray-query shaders can request SPIR-V 1.4 without changing that default.
+        Slang::ComPtr<slang::ISession> profileSession;
+        slang::ISession* compileSession = m_session.get();
+        if (m_targetBackend == BackendType::Vulkan && !info.Profile.empty())
+        {
+            TargetDesc targetDesc = {};
+            targetDesc.format = SLANG_SPIRV;
+            targetDesc.profile = m_globalSession->findProfile(info.Profile.c_str());
+            if (targetDesc.profile == SLANG_PROFILE_UNKNOWN)
+                throw std::runtime_error("Unknown Slang profile: " + info.Profile);
+            SessionDesc sessionDesc = {};
+            sessionDesc.targetCount = 1;
+            sessionDesc.targets = &targetDesc;
+            if (SLANG_FAILED(m_globalSession->createSession(sessionDesc, profileSession.writeRef())))
+                throw std::runtime_error("Failed to create Slang profile session: " + info.Profile);
+            compileSession = profileSession.get();
+        }
         size_t hash = CalculateHash(info);
         std::filesystem::path cachePath = m_cacheDir / (std::to_string(hash) + ".bin");
         ShaderBlob blob;
@@ -94,7 +113,7 @@ namespace Cacao
         }
         Slang::ComPtr<slang::IBlob> diagnosticsBlob;
         Slang::ComPtr<slang::IModule> slangModule;
-        slangModule = m_session->loadModule(info.SourcePath.c_str(), diagnosticsBlob.writeRef());
+        slangModule = compileSession->loadModule(info.SourcePath.c_str(), diagnosticsBlob.writeRef());
         if (diagnosticsBlob && diagnosticsBlob->getBufferSize() > 0)
         {
             std::cerr << "Shader load diagnostics:\n"
@@ -117,7 +136,7 @@ namespace Cacao
         components.push_back(slangModule);
         components.push_back(entryPoint);
         Slang::ComPtr<slang::IComponentType> composedProgram;
-        result = m_session->createCompositeComponentType(
+        result = compileSession->createCompositeComponentType(
             components.data(),
             static_cast<SlangInt>(components.size()),
             composedProgram.writeRef(),
@@ -256,11 +275,12 @@ namespace Cacao
         std::string combined = info.SourcePath + "|" + info.EntryPoint + "|" + info.Profile;
         combined += "|" + std::to_string(static_cast<int>(info.Stage));
         combined += "|" + std::to_string(static_cast<int>(m_targetBackend));
+        if (m_targetBackend == BackendType::Vulkan) combined += "|spirv_1_3";
         if (std::filesystem::exists(info.SourcePath))
         {
             const auto lastWrite = std::filesystem::last_write_time(info.SourcePath).time_since_epoch().count();
             const auto fileSize = std::filesystem::file_size(info.SourcePath);
-            combined += "|mtime=" + std::to_string(lastWrite);
+            combined += "|mtime=" + std::to_string(static_cast<long long>(lastWrite));
             combined += "|size=" + std::to_string(fileSize);
         }
         for (const auto& define : info.Defines)

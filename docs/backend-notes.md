@@ -5,13 +5,12 @@ Cacao abstracts away backend differences, but there are important behaviors and 
 ## Vulkan
 
 **CMake option**: `CACAO_BACKEND_VULKAN=ON` (default ON)
-**Requires**: Vulkan SDK 1.3+
+**Build**: Vulkan SDK 1.3+ headers. **Runtime**: Vulkan 1.1+ device and loader.
 
 ### Features
 
-- Full feature support across the entire Cacao API
-- Dynamic rendering (no render pass objects) via `VK_KHR_dynamic_rendering`
-- Timeline semaphores via `VK_KHR_timeline_semaphore`
+- Vulkan 1.1 renders with traditional render passes and binary semaphores; dynamic rendering is used only when the device supports it
+- Timeline semaphores are enabled on Vulkan 1.2+ when supported
 - Ray tracing via `VK_KHR_ray_tracing_pipeline` + `VK_KHR_acceleration_structure`
 - Mesh shaders via `VK_EXT_mesh_shader`
 - Bindless descriptors via `VK_EXT_descriptor_indexing`
@@ -35,7 +34,7 @@ Cacao abstracts away backend differences, but there are important behaviors and 
 - Enable validation layers during development, disable in release
 - Use pipeline caches to reduce shader compilation stalls
 - Prefer `BufferMemoryUsage::GpuOnly` for static data with separate staging uploads
-- Use timeline semaphores for complex multi-queue synchronization
+- Use timeline semaphores for complex multi-queue synchronization when supported
 
 ---
 

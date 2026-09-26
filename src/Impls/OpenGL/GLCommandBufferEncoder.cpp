@@ -469,8 +469,6 @@ namespace Cacao
     {
         m_commands.push_back([pool, queryIndex]()
         {
-            GLenum target = GL_TIME_ELAPSED;
-            if (pool->GetType() == QueryType::Occlusion) target = GL_SAMPLES_PASSED;
             // GL queries use glBeginQuery which is state-based per target
             // For simplicity, we use the pool's internal GL query objects
         });
@@ -480,8 +478,6 @@ namespace Cacao
     {
         m_commands.push_back([pool, queryIndex]()
         {
-            GLenum target = GL_TIME_ELAPSED;
-            if (pool->GetType() == QueryType::Occlusion) target = GL_SAMPLES_PASSED;
         });
     }
 

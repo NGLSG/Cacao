@@ -10,7 +10,10 @@ namespace Cacao
     {
         uint32_t m_maxFramesInFlight;
         std::vector<vk::Semaphore> m_imageAvailableSemaphores;
-        std::vector<vk::Semaphore> m_renderFinishedSemaphores;
+        // Presentation may outlive the frame fence. A render-finished semaphore
+        // belongs to the acquired swapchain image, not the frame slot.
+        mutable std::vector<vk::Semaphore> m_renderFinishedSemaphores;
+        mutable std::vector<uint32_t> m_acquiredImageForFrame;
         std::vector<vk::Fence> m_inFlightFences;
         Ref<VKDevice> m_vkDevice;
         friend class VKDevice;

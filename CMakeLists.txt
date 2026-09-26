@@ -1,9 +1,20 @@
 cmake_minimum_required(VERSION 4.0)
-project(Cacao)
+project(Cacao LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(cmake/CPM.cmake)
+
+if(ANDROID)
+    set(SLANG_ENABLE_SLANG_RHI OFF CACHE BOOL "" FORCE)
+    set(SLANG_ENABLE_GFX OFF CACHE BOOL "" FORCE)
+    set(SLANG_ENABLE_SLANGD OFF CACHE BOOL "" FORCE)
+    set(SLANG_ENABLE_SLANGC OFF CACHE BOOL "" FORCE)
+    set(SLANG_ENABLE_SLANGI OFF CACHE BOOL "" FORCE)
+    set(SLANG_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+    set(SLANG_ENABLE_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(SLANG_ENABLE_PREBUILT_BINARIES OFF CACHE BOOL "" FORCE)
+endif()
 
 CPMAddPackage(
         NAME slang
@@ -13,7 +24,10 @@ CPMAddPackage(
 
 # Suppress Slang bootstrap memory leak assertions in Debug builds
 if(TARGET slang-bootstrap)
-    target_compile_definitions(slang-bootstrap PRIVATE NDEBUG)
+    get_target_property(SLANG_BOOTSTRAP_IMPORTED slang-bootstrap IMPORTED)
+    if(NOT SLANG_BOOTSTRAP_IMPORTED)
+        target_compile_definitions(slang-bootstrap PRIVATE NDEBUG)
+    endif()
 endif()
 if(TARGET slangc)
     target_compile_definitions(slangc PRIVATE NDEBUG)
@@ -44,6 +58,14 @@ set(ALL_HEADERS ${CORE_HEADERS})
 # ==================== Backend Sources ====================
 if(CACAO_BACKEND_VULKAN)
     find_package(Vulkan REQUIRED)
+    if(VULKAN_HEADERS_ROOT AND EXISTS "${VULKAN_HEADERS_ROOT}/include/vulkan/vulkan.hpp")
+        set(CACAO_VULKAN_HPP_INCLUDE_DIR "${VULKAN_HEADERS_ROOT}/include")
+    else()
+        find_path(CACAO_VULKAN_HPP_INCLUDE_DIR vulkan/vulkan.hpp HINTS ${Vulkan_INCLUDE_DIRS})
+    endif()
+    if(NOT CACAO_VULKAN_HPP_INCLUDE_DIR)
+        message(FATAL_ERROR "Vulkan-Hpp is required; set VULKAN_HEADERS_ROOT to a Vulkan-Headers checkout")
+    endif()
     file(GLOB_RECURSE VK_SOURCES CONFIGURE_DEPENDS "src/Impls/Vulkan/*.cpp")
     file(GLOB_RECURSE VK_HEADERS CONFIGURE_DEPENDS "include/Impls/Vulkan/*.h")
     list(APPEND ALL_SOURCES ${VK_SOURCES})
@@ -82,6 +104,7 @@ target_include_directories(Cacao PUBLIC include)
 # ==================== Backend Definitions & Links ====================
 if(CACAO_BACKEND_VULKAN)
     target_compile_definitions(Cacao PUBLIC CACAO_BACKEND_VULKAN=1)
+    target_include_directories(Cacao PUBLIC "${CACAO_VULKAN_HPP_INCLUDE_DIR}")
     target_link_libraries(Cacao PUBLIC Vulkan::Vulkan)
 endif()
 
@@ -111,10 +134,24 @@ endif()
 
 if(CACAO_BACKEND_OPENGLES)
     target_compile_definitions(Cacao PUBLIC CACAO_BACKEND_OPENGLES=1 CACAO_GLES=1)
-    target_link_libraries(Cacao PUBLIC GLESv2 EGL)
+    target_link_libraries(Cacao PUBLIC GLESv3 EGL)
 endif()
 
 target_link_libraries(Cacao PUBLIC slang)
+
+if(ANDROID)
+    target_link_libraries(Cacao PUBLIC android log)
+    set(ANDROID_NATIVE_APP_GLUE "${ANDROID_NDK}/sources/android/native_app_glue")
+    add_library(cacao_android_smoke SHARED
+        tests/android_render_smoke.cpp
+        tests/android_ray_query.cpp
+        tests/android_cornell_query.cpp
+        "${ANDROID_NATIVE_APP_GLUE}/android_native_app_glue.c")
+    target_include_directories(cacao_android_smoke PRIVATE "${ANDROID_NATIVE_APP_GLUE}")
+    target_link_libraries(cacao_android_smoke PRIVATE Cacao android log)
+endif()
+
+if(NOT ANDROID)
 
 # ==================== Test Executable ====================
 add_executable(Test main.cpp)
@@ -194,3 +231,4 @@ add_custom_command(TARGET ConformanceTest POST_BUILD
     "${CMAKE_CURRENT_SOURCE_DIR}/sprite.slang"
     "$<TARGET_FILE_DIR:ConformanceTest>/sprite.slang")
 add_test(NAME ConformanceTest COMMAND ConformanceTest)
+endif()

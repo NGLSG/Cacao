@@ -3,6 +3,7 @@
 #include "Impls/Vulkan/VKDevice.h"
 #include "Impls/Vulkan/VKPipelineLayout.h"
 #include "Impls/Vulkan/VKShaderModule.h"
+#include "Impls/Vulkan/VKLegacyRenderPass.h"
 namespace Cacao
 {
     static void ConvertShaderStages(
@@ -279,8 +280,22 @@ namespace Cacao
         vk::PipelineRenderingCreateInfo renderingInfo = ConvertPipelineRenderingCreateInfo(
             m_colorAttachmentFormats,
             depthStencilVkFormat);
-        pipelineInfo.pNext = &renderingInfo;
-        pipelineInfo.renderPass = VK_NULL_HANDLE;
+        if (m_device->UsesDynamicRendering())
+        {
+            pipelineInfo.pNext = &renderingInfo;
+            pipelineInfo.renderPass = VK_NULL_HANDLE;
+        }
+        else
+        {
+            VKLegacyRenderPassDesc legacy{};
+            legacy.colorFormats = m_colorAttachmentFormats;
+            legacy.colorLoadOps.resize(legacy.colorFormats.size(), vk::AttachmentLoadOp::eDontCare);
+            legacy.colorStoreOps.resize(legacy.colorFormats.size(), vk::AttachmentStoreOp::eStore);
+            legacy.depthStencilFormat = depthStencilVkFormat;
+            legacy.samples = VKConverter::ConvertSampleCount(createInfo.Multisample.RasterizationSamples);
+            m_legacyRenderPass = CreateVKLegacyRenderPass(m_device->GetHandle(), legacy);
+            pipelineInfo.renderPass = m_legacyRenderPass;
+        }
         vk::PipelineCache pipelineCache = VK_NULL_HANDLE;
         if (createInfo.Cache)
         {
@@ -290,13 +305,23 @@ namespace Cacao
                 pipelineCache = vkCache->GetHandle();
             }
         }
-        auto result = m_device->GetHandle().createGraphicsPipeline(pipelineCache, pipelineInfo);
-        if (result.result != vk::Result::eSuccess)
+        try
         {
-            throw std::runtime_error("Failed to create graphics pipeline: " +
-                vk::to_string(result.result));
+            auto result = m_device->GetHandle().createGraphicsPipeline(pipelineCache, pipelineInfo);
+            if (result.result != vk::Result::eSuccess)
+                throw std::runtime_error("Failed to create graphics pipeline: " +
+                    vk::to_string(result.result));
+            m_pipeline = result.value;
         }
-        m_pipeline = result.value;
+        catch (...)
+        {
+            if (m_legacyRenderPass)
+            {
+                m_device->GetHandle().destroyRenderPass(m_legacyRenderPass);
+                m_legacyRenderPass = VK_NULL_HANDLE;
+            }
+            throw;
+        }
     }
     VKGraphicsPipeline::~VKGraphicsPipeline()
     {
@@ -305,6 +330,8 @@ namespace Cacao
             m_device->GetHandle().destroyPipeline(m_pipeline);
             m_pipeline = VK_NULL_HANDLE;
         }
+        if (m_legacyRenderPass && m_device)
+            m_device->GetHandle().destroyRenderPass(m_legacyRenderPass);
     }
     Ref<VKGraphicsPipeline> VKGraphicsPipeline::Create(const Ref<Device>& device,
                                                        const GraphicsPipelineCreateInfo& createInfo)

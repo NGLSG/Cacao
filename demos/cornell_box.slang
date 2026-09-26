@@ -156,6 +156,9 @@ void RayGen()
     float2 jitter = float2(nextFloat(rng), nextFloat(rng));
     float2 uv = (float2(launchIdx) + jitter) / float2(launchDim);
     float2 ndc = uv * 2.0 - 1.0;
+    // The room's red wall is at x=0. Match the front-facing Cornell view
+    // used by the ray-query demo (red on the left, green on the right).
+    ndc.x = -ndc.x;
     ndc.y = -ndc.y;
 
     float4 clipPos = float4(ndc, 0.0, 1.0);

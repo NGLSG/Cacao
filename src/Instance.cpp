@@ -59,6 +59,23 @@ namespace Cacao
     Ref<Instance> Instance::Create(const InstanceCreateInfo& createInfo)
     {
         InstanceCreateInfo resolved = createInfo;
+#if defined(__ANDROID__) && defined(CACAO_BACKEND_VULKAN) && defined(CACAO_BACKEND_OPENGLES)
+        if (resolved.type == BackendType::Auto)
+        {
+            try
+            {
+                resolved.type = BackendType::Vulkan;
+                auto vulkan = Cacao::CreateRef<VKInstance>();
+                if (vulkan->Initialize(resolved) && !vulkan->EnumerateAdapters().empty())
+                    return vulkan;
+            }
+            catch (const std::exception&)
+            {
+                // The Vulkan loader or a suitable physical device is unavailable.
+            }
+            resolved.type = BackendType::OpenGLES;
+        }
+#endif
         if (resolved.type == BackendType::Auto)
             resolved.type = SelectBestBackend();
 

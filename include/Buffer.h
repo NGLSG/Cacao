@@ -17,6 +17,7 @@ namespace Cacao
         IndirectBuffer = 1 << 6, 
         ShaderDeviceAddress = 1 << 7, 
         AccelerationStructure = 1 << 8, 
+        ShaderBindingTable = 1 << 10,
     };
     inline BufferUsageFlags operator|(BufferUsageFlags a, BufferUsageFlags b)
     {

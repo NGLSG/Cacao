@@ -35,7 +35,12 @@ namespace Cacao
         case Format::RGBA8_SNORM:         return {GL_RGBA8_SNORM, GL_RGBA, GL_BYTE};
         case Format::RGBA16_FLOAT:        return {GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT};
         case Format::RGBA32_FLOAT:        return {GL_RGBA32F, GL_RGBA, GL_FLOAT};
-        case Format::BGRA8_UNORM:         return {GL_RGBA8, GL_BGRA, GL_UNSIGNED_BYTE};
+        case Format::BGRA8_UNORM:
+#ifdef CACAO_GLES
+            return {GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE};
+#else
+            return {GL_RGBA8, GL_BGRA, GL_UNSIGNED_BYTE};
+#endif
         case Format::D16_UNORM:           return {GL_DEPTH_COMPONENT16, GL_DEPTH_COMPONENT, GL_UNSIGNED_SHORT};
         case Format::D32_FLOAT:           return {GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT};
         case Format::D24_UNORM_S8_UINT:   return {GL_DEPTH24_STENCIL8, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8};
