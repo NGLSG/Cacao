@@ -1,7 +1,9 @@
 #include "Impls/WebGPU/WGPUPipeline.h"
 #include "Impls/WebGPU/WGPUDevice.h"
 #include "Impls/WebGPU/WGPUCommon.h"
+#include "Impls/WebGPU/WGPUDescriptorSet.h"
 #include <stdexcept>
+#include <string>
 
 namespace Cacao
 {
@@ -52,8 +54,9 @@ namespace Cacao
         }
 
         // --- Vertex state ---
-        WGPUVertexState vertexState = {};
-        vertexState.entryPoint = "main";
+        WGPUVertexState vertexState = WGPU_VERTEX_STATE_INIT;
+        std::string vertexEntryPoint = "main";
+        std::string fragmentEntryPoint = "main";
         vertexState.bufferCount = static_cast<uint32_t>(vbLayouts.size());
         vertexState.buffers = vbLayouts.data();
 
@@ -63,22 +66,39 @@ namespace Cacao
         {
             if (!shader) continue;
             auto& blob = shader->GetBlob();
-            WGPUShaderModuleDescriptor smDesc = {};
-            WGPUShaderModuleSPIRVDescriptor spirvDesc = {};
-            spirvDesc.chain.sType = WGPUSType_ShaderModuleSPIRVDescriptor;
-            spirvDesc.codeSize = static_cast<uint32_t>(blob.Data.size() / 4);
-            spirvDesc.code = reinterpret_cast<const uint32_t*>(blob.Data.data());
-            smDesc.nextInChain = &spirvDesc.chain;
+            const bool isSpirv = blob.Data.size() >= 4 &&
+                *reinterpret_cast<const uint32_t*>(blob.Data.data()) == 0x07230203u;
+            WGPUShaderModuleDescriptor smDesc = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+            WGPUShaderSourceSPIRV spirvDesc = WGPU_SHADER_SOURCE_SPIRV_INIT;
+            WGPUShaderSourceWGSL wgslDesc = WGPU_SHADER_SOURCE_WGSL_INIT;
+            std::string wgsl(reinterpret_cast<const char*>(blob.Data.data()), blob.Data.size());
+            if (isSpirv)
+            {
+                spirvDesc.codeSize = static_cast<uint32_t>(blob.Data.size() / 4);
+                spirvDesc.code = reinterpret_cast<const uint32_t*>(blob.Data.data());
+                smDesc.nextInChain = &spirvDesc.chain;
+            }
+            else
+            {
+                wgslDesc.code = ToWGPUString(wgsl);
+                smDesc.nextInChain = &wgslDesc.chain;
+            }
             auto mod = wgpuDeviceCreateShaderModule(wgpuDevice, &smDesc);
             createdModules.push_back(mod);
 
             if (shader->GetStage() == ShaderStage::Vertex)
+            {
                 vsModule = mod;
+                vertexEntryPoint = shader->GetEntryPoint();
+            }
             else if (shader->GetStage() == ShaderStage::Fragment)
+            {
                 fsModule = mod;
+                fragmentEntryPoint = shader->GetEntryPoint();
+            }
         }
 
-        if (vsModule) vertexState.module = vsModule;
+        if (vsModule) { vertexState.module = vsModule; vertexState.entryPoint = ToWGPUString(vertexEntryPoint); }
 
         // --- Primitive state ---
         WGPUPrimitiveState primitiveState = {};
@@ -93,11 +113,11 @@ namespace Cacao
         if (hasDepthStencil)
         {
             depthStencilState.format = ToWGPUFormat(info.DepthStencilFormat);
-            depthStencilState.depthWriteEnabled = info.DepthStencil.DepthWriteEnable;
+            depthStencilState.depthWriteEnabled = info.DepthStencil.DepthWriteEnable ? WGPUOptionalBool_True : WGPUOptionalBool_False;
             depthStencilState.depthCompare = info.DepthStencil.DepthTestEnable
                 ? ToWGPUCompareFunction(info.DepthStencil.DepthCompareOp)
                 : WGPUCompareFunction_Always;
-            depthStencilState.depthBiasConstant = static_cast<int32_t>(info.Rasterizer.DepthBiasConstantFactor);
+            depthStencilState.depthBias = static_cast<int32_t>(info.Rasterizer.DepthBiasConstantFactor);
             depthStencilState.depthBiasSlopeScale = info.Rasterizer.DepthBiasSlopeFactor;
             depthStencilState.depthBiasClamp = info.Rasterizer.DepthBiasClamp;
 
@@ -160,7 +180,7 @@ namespace Cacao
         if (hasFragment)
         {
             fragmentState.module = fsModule;
-            fragmentState.entryPoint = "main";
+            fragmentState.entryPoint = ToWGPUString(fragmentEntryPoint);
             fragmentState.targetCount = static_cast<uint32_t>(colorTargets.size());
             fragmentState.targets = colorTargets.data();
         }
@@ -172,7 +192,8 @@ namespace Cacao
         desc.depthStencil = hasDepthStencil ? &depthStencilState : nullptr;
         desc.multisample = multisampleState;
         desc.fragment = hasFragment ? &fragmentState : nullptr;
-        desc.layout = nullptr; // auto layout
+        auto wgpuLayout = std::dynamic_pointer_cast<WGPUPipelineLayout>(info.Layout);
+        desc.layout = wgpuLayout ? wgpuLayout->GetNativeLayout() : nullptr;
 
         m_pipeline = wgpuDeviceCreateRenderPipeline(wgpuDevice, &desc);
         if (!m_pipeline)
@@ -205,18 +226,31 @@ namespace Cacao
         auto wgpuDevice = m_device->GetHandle();
 
         auto& blob = info.ComputeShader->GetBlob();
-        WGPUShaderModuleDescriptor smDesc = {};
-        WGPUShaderModuleSPIRVDescriptor spirvDesc = {};
-        spirvDesc.chain.sType = WGPUSType_ShaderModuleSPIRVDescriptor;
-        spirvDesc.codeSize = static_cast<uint32_t>(blob.Data.size() / 4);
-        spirvDesc.code = reinterpret_cast<const uint32_t*>(blob.Data.data());
-        smDesc.nextInChain = &spirvDesc.chain;
+        const bool isSpirv = blob.Data.size() >= 4 &&
+            *reinterpret_cast<const uint32_t*>(blob.Data.data()) == 0x07230203u;
+        WGPUShaderModuleDescriptor smDesc = WGPU_SHADER_MODULE_DESCRIPTOR_INIT;
+        WGPUShaderSourceSPIRV spirvDesc = WGPU_SHADER_SOURCE_SPIRV_INIT;
+        WGPUShaderSourceWGSL wgslDesc = WGPU_SHADER_SOURCE_WGSL_INIT;
+        std::string wgsl(reinterpret_cast<const char*>(blob.Data.data()), blob.Data.size());
+        if (isSpirv)
+        {
+            spirvDesc.codeSize = static_cast<uint32_t>(blob.Data.size() / 4);
+            spirvDesc.code = reinterpret_cast<const uint32_t*>(blob.Data.data());
+            smDesc.nextInChain = &spirvDesc.chain;
+        }
+        else
+        {
+            wgslDesc.code = ToWGPUString(wgsl);
+            smDesc.nextInChain = &wgslDesc.chain;
+        }
         auto csModule = wgpuDeviceCreateShaderModule(wgpuDevice, &smDesc);
 
         WGPUComputePipelineDescriptor desc = {};
+        const std::string computeEntryPoint = info.ComputeShader->GetEntryPoint();
         desc.compute.module = csModule;
-        desc.compute.entryPoint = "main";
-        desc.layout = nullptr; // auto layout
+        desc.compute.entryPoint = ToWGPUString(computeEntryPoint);
+        auto wgpuLayout = std::dynamic_pointer_cast<WGPUPipelineLayout>(info.Layout);
+        desc.layout = wgpuLayout ? wgpuLayout->GetNativeLayout() : nullptr;
 
         m_pipeline = wgpuDeviceCreateComputePipeline(wgpuDevice, &desc);
 

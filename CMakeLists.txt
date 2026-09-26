@@ -37,6 +37,7 @@ endif()
 option(CACAO_BACKEND_VULKAN   "Enable Vulkan backend"     ON)
 option(CACAO_BACKEND_OPENGL   "Enable OpenGL 4.5 backend" OFF)
 option(CACAO_BACKEND_OPENGLES "Enable OpenGL ES 3.2 backend" OFF)
+option(CACAO_BACKEND_WEBGPU   "Enable WebGPU (Dawn) backend" ON)
 if(WIN32)
     option(CACAO_BACKEND_D3D12 "Enable Direct3D 12 backend" ON)
     option(CACAO_BACKEND_D3D11 "Enable Direct3D 11 backend" ON)
@@ -95,6 +96,31 @@ if(CACAO_BACKEND_OPENGL OR CACAO_BACKEND_OPENGLES)
     list(APPEND ALL_HEADERS ${GL_HEADERS})
 endif()
 
+if(CACAO_BACKEND_WEBGPU)
+    if(NOT WIN32 OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "AMD64|x86_64")
+        message(FATAL_ERROR "CACAO_BACKEND_WEBGPU currently has a prebuilt Dawn package for Windows x64 only")
+    endif()
+    # Prebuilt Dawn (headers + dawn.dll). Source trees are huge; the binary package matches webgpu.h.
+    CPMAddPackage(
+        NAME dawn
+        URL https://github.com/shader-slang/dawn/releases/download/webgpu_dawn-0/webgpu_dawn-windows-x64.zip
+        DOWNLOAD_ONLY YES
+    )
+    if(NOT EXISTS "${dawn_SOURCE_DIR}/lib/cmake/dawn/dawnConfig.cmake")
+        message(FATAL_ERROR "Dawn package is missing lib/cmake/dawn/dawnConfig.cmake")
+    endif()
+    list(PREPEND CMAKE_PREFIX_PATH "${dawn_SOURCE_DIR}")
+    find_package(dawn CONFIG REQUIRED)
+    # The prebuilt package ships include/dawn/webgpu.h. Keep the webgpu/ include used by the backend.
+    set(CACAO_WGPU_COMPAT_DIR "${CMAKE_BINARY_DIR}/wgpu-compat")
+    file(MAKE_DIRECTORY "${CACAO_WGPU_COMPAT_DIR}/webgpu")
+    file(WRITE "${CACAO_WGPU_COMPAT_DIR}/webgpu/webgpu.h" "#include <dawn/webgpu.h>\n")
+    file(GLOB_RECURSE WGPU_SOURCES CONFIGURE_DEPENDS "src/Impls/WebGPU/*.cpp")
+    file(GLOB_RECURSE WGPU_HEADERS CONFIGURE_DEPENDS "include/Impls/WebGPU/*.h")
+    list(APPEND ALL_SOURCES ${WGPU_SOURCES})
+    list(APPEND ALL_HEADERS ${WGPU_HEADERS})
+endif()
+
 # ==================== Library Target ====================
 add_library(Cacao SHARED ${ALL_SOURCES} ${ALL_HEADERS})
 target_precompile_headers(Cacao PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include/Core.h")
@@ -135,6 +161,16 @@ endif()
 if(CACAO_BACKEND_OPENGLES)
     target_compile_definitions(Cacao PUBLIC CACAO_BACKEND_OPENGLES=1 CACAO_GLES=1)
     target_link_libraries(Cacao PUBLIC GLESv3 EGL)
+endif()
+
+if(CACAO_BACKEND_WEBGPU)
+    target_compile_definitions(Cacao PUBLIC CACAO_BACKEND_WEBGPU=1)
+    target_include_directories(Cacao PUBLIC "${CACAO_WGPU_COMPAT_DIR}")
+    target_link_libraries(Cacao PUBLIC dawn::dawn)
+    add_custom_command(TARGET Cacao POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:dawn::dawn>
+            $<TARGET_FILE_DIR:Cacao>)
 endif()
 
 target_link_libraries(Cacao PUBLIC slang)
@@ -187,7 +223,6 @@ add_custom_command(TARGET TexturedQuad POST_BUILD
 
 # ==================== Cornell Box Ray Tracing Demo ====================
 add_executable(CornellBox demos/cornell_box.cpp)
-target_compile_definitions(CornellBox PRIVATE CACAO_USE_VULKAN)
 target_link_libraries(CornellBox PRIVATE Cacao)
 target_include_directories(CornellBox PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/third_party/D3D12MA")
 add_custom_command(TARGET CornellBox POST_BUILD

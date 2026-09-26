@@ -1,4 +1,4 @@
-#ifndef CACAO_WGPU_DESCRIPTORSET_H
+﻿#ifndef CACAO_WGPU_DESCRIPTORSET_H
 #define CACAO_WGPU_DESCRIPTORSET_H
 
 #include "DescriptorSet.h"
@@ -6,8 +6,10 @@
 #include "DescriptorSetLayout.h"
 #include "Sampler.h"
 #include "PipelineLayout.h"
-#include "PipelineCache.h"
+#include "Pipeline.h"
 #include "ShaderModule.h"
+#include <webgpu/webgpu.h>
+#include <vector>
 
 namespace Cacao
 {
@@ -15,29 +17,40 @@ namespace Cacao
     {
     private:
         DescriptorSetLayoutCreateInfo m_createInfo;
-        // TODO: WGPUBindGroupLayout m_layout;
+        ::WGPUBindGroupLayout m_layout = nullptr;
     public:
-        WGPUDescriptorSetLayout(const DescriptorSetLayoutCreateInfo& info);
-        ~WGPUDescriptorSetLayout() override = default;
+        WGPUDescriptorSetLayout(::WGPUDevice device, const DescriptorSetLayoutCreateInfo& info);
+        explicit WGPUDescriptorSetLayout(::WGPUBindGroupLayout layout);
+        ::WGPUBindGroupLayout GetNativeLayout() const { return m_layout; }
+        const DescriptorSetLayoutCreateInfo& GetCreateInfo() const { return m_createInfo; }
+        ~WGPUDescriptorSetLayout() override;
     };
 
     class CACAO_API WGPUDescriptorPool : public DescriptorPool
     {
     private:
+        ::WGPUDevice m_device = nullptr;
         DescriptorPoolCreateInfo m_createInfo;
     public:
-        WGPUDescriptorPool(const DescriptorPoolCreateInfo& info);
+        WGPUDescriptorPool(::WGPUDevice device, const DescriptorPoolCreateInfo& info);
         ~WGPUDescriptorPool() override = default;
+        void Reset() override {}
         Ref<DescriptorSet> AllocateDescriptorSet(const Ref<DescriptorSetLayout>& layout) override;
     };
 
     class CACAO_API WGPUDescriptorSet : public DescriptorSet
     {
     private:
-        // TODO: WGPUBindGroup m_bindGroup;
+        ::WGPUDevice m_device = nullptr;
+        Ref<DescriptorSetLayout> m_layout;
+        ::WGPUBindGroup m_bindGroup = nullptr;
+        std::vector<BufferWriteInfo> m_buffers;
+        std::vector<TextureWriteInfo> m_textures;
+        std::vector<SamplerWriteInfo> m_samplers;
     public:
-        WGPUDescriptorSet();
-        ~WGPUDescriptorSet() override = default;
+        WGPUDescriptorSet(::WGPUDevice device, const Ref<DescriptorSetLayout>& layout);
+        ~WGPUDescriptorSet() override;
+        ::WGPUBindGroup GetNativeBindGroup() const { return m_bindGroup; }
 
         void WriteBuffer(const BufferWriteInfo& info) override;
         void WriteBuffers(const BufferWriteInfos& infos) override;
@@ -53,20 +66,24 @@ namespace Cacao
     class CACAO_API WGPUSampler : public Sampler
     {
     private:
-        // TODO: WGPUSampler m_sampler;
+        SamplerCreateInfo m_info;
+        ::WGPUSampler m_sampler = nullptr;
     public:
-        WGPUSampler(const SamplerCreateInfo& info);
-        ~WGPUSampler() override = default;
+        WGPUSampler(::WGPUDevice device, const SamplerCreateInfo& info);
+        ~WGPUSampler() override;
+        ::WGPUSampler GetNativeSampler() const { return m_sampler; }
+        const SamplerCreateInfo& GetInfo() const override { return m_info; }
     };
 
     class CACAO_API WGPUPipelineLayout : public PipelineLayout
     {
     private:
         PipelineLayoutCreateInfo m_createInfo;
-        // TODO: WGPUPipelineLayout m_layout;
+        ::WGPUPipelineLayout m_layout = nullptr;
     public:
-        WGPUPipelineLayout(const PipelineLayoutCreateInfo& info);
-        ~WGPUPipelineLayout() override = default;
+        WGPUPipelineLayout(::WGPUDevice device, const PipelineLayoutCreateInfo& info);
+        ~WGPUPipelineLayout() override;
+        ::WGPUPipelineLayout GetNativeLayout() const { return m_layout; }
     };
 
     class CACAO_API WGPUPipelineCache : public PipelineCache
@@ -75,15 +92,20 @@ namespace Cacao
         WGPUPipelineCache() = default;
         ~WGPUPipelineCache() override = default;
         std::vector<uint8_t> GetData() const override;
+        void Merge(std::span<const Ref<PipelineCache>>) override {}
     };
 
     class CACAO_API WGPUShaderModule : public ShaderModule
     {
     private:
-        // TODO: WGPUShaderModule m_module;
+        ShaderBlob m_blob;
+        ShaderCreateInfo m_info;
     public:
         WGPUShaderModule(const ShaderBlob& blob, const ShaderCreateInfo& info);
         ~WGPUShaderModule() override = default;
+        const std::string& GetEntryPoint() const override { return m_info.EntryPoint; }
+        ShaderStage GetStage() const override { return m_info.Stage; }
+        const ShaderBlob& GetBlob() const override { return m_blob; }
     };
 }
 

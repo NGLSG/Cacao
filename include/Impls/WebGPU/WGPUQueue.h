@@ -5,9 +5,15 @@
 #include "Queue.h"
 #include "Synchronization.h"
 #include "Surface.h"
+#include "Device.h"
+#include "Adapter.h"
+#include "Instance.h"
+#include "Impls/WebGPU/WGPUInstance.h"
 
 namespace Cacao
 {
+    class WGPUInstance;
+
     class CACAO_API WGPUQueueImpl final : public Queue
     {
     private:
@@ -15,12 +21,15 @@ namespace Cacao
         ::WGPUDevice m_device = nullptr;
     public:
         WGPUQueueImpl(::WGPUQueue queue, ::WGPUDevice device);
-        ~WGPUQueueImpl() override = default;
+        ~WGPUQueueImpl() override;
 
-        void Submit(const Ref<CommandBufferEncoder>& encoder) override;
-        void Submit(std::span<const Ref<CommandBufferEncoder>> encoders) override;
-        void Submit(const Ref<CommandBufferEncoder>& encoder,
+        QueueType GetType() const override { return QueueType::Graphics; }
+        uint32_t GetIndex() const override { return 0; }
+        void Submit(const Ref<CommandBufferEncoder>& cmd,
                     const Ref<Synchronization>& sync, uint32_t frameIndex) override;
+        void Submit(std::span<const Ref<CommandBufferEncoder>> cmds,
+                    const Ref<Synchronization>& sync, uint32_t frameIndex) override;
+        void Submit(const Ref<CommandBufferEncoder>& cmd) override;
         void WaitIdle() override;
 
         ::WGPUQueue GetNativeQueue() const { return m_queue; }
@@ -34,21 +43,27 @@ namespace Cacao
         WGPUSynchronization(uint32_t maxFramesInFlight);
         ~WGPUSynchronization() override = default;
 
-        void WaitForFrame(uint32_t frameIndex) override;
-        void ResetFrameFence(uint32_t frameIndex) override;
-        void WaitIdle() override;
+        void WaitForFrame(uint32_t frameIndex) const override;
+        void ResetFrameFence(uint32_t frameIndex) const override;
+        uint32_t AcquireNextImageIndex(const Ref<Swapchain>& swapchain, uint32_t frameIndex) const override;
+        uint32_t GetMaxFramesInFlight() const override { return m_maxFramesInFlight; }
+        void WaitIdle() const override;
     };
 
     class CACAO_API WGPUSurfaceImpl : public Surface
     {
     private:
+        Ref<WGPUInstance> m_instance;
+        NativeWindowHandle m_window = {};
         ::WGPUSurface m_surface = nullptr;
     public:
-        WGPUSurfaceImpl(const NativeWindowHandle& handle);
+        WGPUSurfaceImpl(Ref<WGPUInstance> instance, const NativeWindowHandle& handle);
         ~WGPUSurfaceImpl() override;
 
         SurfaceCapabilities GetCapabilities(const Ref<Adapter>& adapter) override;
+        std::vector<SurfaceFormat> GetSupportedFormats(const Ref<Adapter>& adapter) override;
         Ref<Queue> GetPresentQueue(const Ref<Device>& device) override;
+        std::vector<PresentMode> GetSupportedPresentModes(const Ref<Adapter>& adapter) override;
 
         ::WGPUSurface GetNativeSurface() const { return m_surface; }
     };

@@ -3,6 +3,7 @@
 
 #include <webgpu/webgpu.h>
 #include "Pipeline.h"
+#include "Device.h"
 
 namespace Cacao
 {

@@ -16,6 +16,10 @@
 #include "Impls/OpenGL/GLInstance.h"
 #endif
 
+#ifdef CACAO_BACKEND_WEBGPU
+#include "Impls/WebGPU/WGPUInstance.h"
+#endif
+
 namespace Cacao
 {
     static BackendType SelectBestBackend()
@@ -29,6 +33,8 @@ namespace Cacao
         return BackendType::DirectX11;
     #elif defined(CACAO_BACKEND_OPENGL)
         return BackendType::OpenGL;
+    #elif defined(CACAO_BACKEND_WEBGPU)
+        return BackendType::WebGPU;
     #endif
 #elif defined(__APPLE__)
     #ifdef CACAO_BACKEND_METAL
@@ -118,6 +124,16 @@ namespace Cacao
                 auto inst = Cacao::CreateRef<GLInstance>();
                 if (!inst->Initialize(resolved))
                     throw std::runtime_error("Failed to initialize OpenGL instance");
+                return inst;
+            }
+#endif
+
+#ifdef CACAO_BACKEND_WEBGPU
+        case BackendType::WebGPU:
+            {
+                auto inst = Cacao::CreateRef<WGPUInstance>();
+                if (!inst->Initialize(resolved))
+                    throw std::runtime_error("Failed to initialize WebGPU instance");
                 return inst;
             }
 #endif

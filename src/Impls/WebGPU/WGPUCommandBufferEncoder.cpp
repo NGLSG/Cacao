@@ -37,14 +37,14 @@ namespace Cacao
         if (m_encoder) { wgpuCommandEncoderRelease(m_encoder); m_encoder = nullptr; }
 
         WGPUCommandEncoderDescriptor desc = {};
-        desc.label = "CacaoCommandEncoder";
+        desc.label = ToWGPUString("CacaoCommandEncoder");
         m_encoder = wgpuDeviceCreateCommandEncoder(m_wgpuDevice, &desc);
     }
 
     void WGPUCommandBufferEncoder::End()
     {
         WGPUCommandBufferDescriptor desc = {};
-        desc.label = "CacaoCommandBuffer";
+        desc.label = ToWGPUString("CacaoCommandBuffer");
         m_commandBuffer = wgpuCommandEncoderFinish(m_encoder, &desc);
     }
 
@@ -55,7 +55,7 @@ namespace Cacao
         std::vector<WGPURenderPassColorAttachment> colorAttachments;
         for (auto& att : info.ColorAttachments)
         {
-            WGPURenderPassColorAttachment ca = {};
+            WGPURenderPassColorAttachment ca = WGPU_RENDER_PASS_COLOR_ATTACHMENT_INIT;
             auto* tex = static_cast<WGPUTextureImpl*>(att.Texture.get());
             auto defaultView = tex->GetDefaultView();
             if (defaultView) {
@@ -159,8 +159,10 @@ namespace Cacao
         for (uint32_t i = 0; i < descriptorSets.size(); i++)
         {
             auto* ds = static_cast<WGPUDescriptorSet*>(descriptorSets[i].get());
-            // WebGPU BindGroup access pending WGPUDescriptorSet::GetBindGroup() implementation
-            (void)ds;
+            if (!ds || !ds->GetNativeBindGroup())
+                continue;
+            wgpuRenderPassEncoderSetBindGroup(m_renderPass, firstSet + i,
+                ds->GetNativeBindGroup(), 0, nullptr);
         }
     }
 
@@ -210,8 +212,10 @@ namespace Cacao
         for (uint32_t i = 0; i < descriptorSets.size(); i++)
         {
             auto* ds = static_cast<WGPUDescriptorSet*>(descriptorSets[i].get());
-            // WebGPU BindGroup access pending WGPUDescriptorSet::GetBindGroup() implementation
-            (void)ds;
+            if (!ds || !ds->GetNativeBindGroup())
+                continue;
+            wgpuComputePassEncoderSetBindGroup(m_computePass, firstSet + i,
+                ds->GetNativeBindGroup(), 0, nullptr);
         }
     }
 
@@ -235,13 +239,13 @@ namespace Cacao
 
         for (auto& region : regions)
         {
-            WGPUImageCopyBuffer srcCopy = {};
+            WGPUTexelCopyBufferInfo srcCopy = {};
             srcCopy.buffer = srcBuf->GetNativeBuffer();
             srcCopy.layout.offset = region.BufferOffset;
             srcCopy.layout.bytesPerRow = region.BufferRowLength > 0 ? region.BufferRowLength * 4 : region.ImageExtentWidth * 4;
             srcCopy.layout.rowsPerImage = region.BufferImageHeight > 0 ? region.BufferImageHeight : region.ImageExtentHeight;
 
-            WGPUImageCopyTexture dstCopy = {};
+            WGPUTexelCopyTextureInfo dstCopy = {};
             dstCopy.texture = dstTex->GetNativeTexture();
             dstCopy.mipLevel = region.ImageSubresource.MipLevel;
             dstCopy.origin = {
@@ -261,12 +265,12 @@ namespace Cacao
         auto* srcTex = static_cast<WGPUTextureImpl*>(src.get());
         auto* dstTex = static_cast<WGPUTextureImpl*>(dst.get());
 
-        WGPUImageCopyTexture srcCopy = {};
+        WGPUTexelCopyTextureInfo srcCopy = {};
         srcCopy.texture = srcTex->GetNativeTexture();
         srcCopy.mipLevel = 0;
         srcCopy.origin = {0, 0, 0};
 
-        WGPUImageCopyTexture dstCopy = {};
+        WGPUTexelCopyTextureInfo dstCopy = {};
         dstCopy.texture = dstTex->GetNativeTexture();
         dstCopy.mipLevel = 0;
         dstCopy.origin = {0, 0, 0};

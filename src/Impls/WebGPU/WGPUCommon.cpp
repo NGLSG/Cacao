@@ -1,4 +1,5 @@
 #include "Impls/WebGPU/WGPUCommon.h"
+#include "Texture.h"
 
 namespace Cacao
 {
@@ -227,9 +228,9 @@ namespace Cacao
         }
     }
 
-    WGPUColorWriteMaskFlags ToWGPUColorWriteMask(ColorComponentFlags flags)
+    WGPUColorWriteMask ToWGPUColorWriteMask(ColorComponentFlags flags)
     {
-        WGPUColorWriteMaskFlags mask = WGPUColorWriteMask_None;
+        WGPUColorWriteMask mask = WGPUColorWriteMask_None;
         if (flags & ColorComponentFlags::R) mask |= WGPUColorWriteMask_Red;
         if (flags & ColorComponentFlags::G) mask |= WGPUColorWriteMask_Green;
         if (flags & ColorComponentFlags::B) mask |= WGPUColorWriteMask_Blue;
@@ -237,9 +238,13 @@ namespace Cacao
         return mask;
     }
 
-    WGPUBufferUsageFlags ToWGPUBufferUsage(BufferUsageFlags usage)
+    WGPUBufferUsage ToWGPUBufferUsage(BufferUsageFlags usage, BufferMemoryUsage memoryUsage)
     {
-        WGPUBufferUsageFlags flags = WGPUBufferUsage_None;
+        WGPUBufferUsage flags = WGPUBufferUsage_None;
+        if (memoryUsage == BufferMemoryUsage::CpuToGpu || memoryUsage == BufferMemoryUsage::CpuOnly)
+            flags |= WGPUBufferUsage_MapWrite | WGPUBufferUsage_CopySrc;
+        else if (memoryUsage == BufferMemoryUsage::GpuToCpu)
+            flags |= WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst;
         if (usage & BufferUsageFlags::TransferSrc)    flags |= WGPUBufferUsage_CopySrc;
         if (usage & BufferUsageFlags::TransferDst)    flags |= WGPUBufferUsage_CopyDst;
         if (usage & BufferUsageFlags::UniformBuffer)  flags |= WGPUBufferUsage_Uniform;
@@ -250,9 +255,9 @@ namespace Cacao
         return flags;
     }
 
-    WGPUTextureUsageFlags ToWGPUTextureUsage(TextureUsageFlags usage)
+    WGPUTextureUsage ToWGPUTextureUsage(TextureUsageFlags usage)
     {
-        WGPUTextureUsageFlags flags = WGPUTextureUsage_None;
+        WGPUTextureUsage flags = WGPUTextureUsage_None;
         if (usage & TextureUsageFlags::TransferSrc)            flags |= WGPUTextureUsage_CopySrc;
         if (usage & TextureUsageFlags::TransferDst)            flags |= WGPUTextureUsage_CopyDst;
         if (usage & TextureUsageFlags::Sampled)                flags |= WGPUTextureUsage_TextureBinding;
@@ -260,5 +265,26 @@ namespace Cacao
         if (usage & TextureUsageFlags::ColorAttachment)        flags |= WGPUTextureUsage_RenderAttachment;
         if (usage & TextureUsageFlags::DepthStencilAttachment) flags |= WGPUTextureUsage_RenderAttachment;
         return flags;
+    }
+
+    WGPUTextureDimension ToWGPUTextureDimension(TextureType type)
+    {
+        switch (type)
+        {
+        case TextureType::Texture1D: return WGPUTextureDimension_1D;
+        case TextureType::Texture3D: return WGPUTextureDimension_3D;
+        default:                     return WGPUTextureDimension_2D;
+        }
+    }
+
+    WGPUTextureViewDimension ToWGPUTextureViewDimension(TextureType type)
+    {
+        switch (type)
+        {
+        case TextureType::Texture1D:   return WGPUTextureViewDimension_1D;
+        case TextureType::Texture3D:   return WGPUTextureViewDimension_3D;
+        case TextureType::TextureCube: return WGPUTextureViewDimension_Cube;
+        default:                       return WGPUTextureViewDimension_2D;
+        }
     }
 }

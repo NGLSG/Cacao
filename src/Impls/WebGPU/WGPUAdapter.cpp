@@ -1,12 +1,24 @@
-#include "Impls/WebGPU/WGPUAdapter.h"
+﻿#include "Impls/WebGPU/WGPUAdapter.h"
 #include "Impls/WebGPU/WGPUDevice.h"
 #include "Impls/WebGPU/WGPUInstance.h"
 #include <iostream>
 
 namespace Cacao
 {
+    namespace
+    {
+        std::string ViewToString(WGPUStringView view)
+        {
+            if (!view.data || view.length == 0)
+                return {};
+            if (view.length == WGPU_STRLEN)
+                return view.data;
+            return std::string(view.data, view.data + view.length);
+        }
+    }
+
     WGPUAdapter::WGPUAdapter(Ref<WGPUInstance> instance, ::WGPUAdapter adapter)
-        : m_instance(instance), m_adapter(adapter) {}
+        : m_instance(std::move(instance)), m_adapter(adapter) {}
 
     WGPUAdapter::~WGPUAdapter()
     {
@@ -16,22 +28,28 @@ namespace Cacao
 
     AdapterProperties WGPUAdapter::GetProperties() const
     {
-        WGPUAdapterProperties props = {};
-        wgpuAdapterGetProperties(m_adapter, &props);
+        WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
+        wgpuAdapterGetInfo(m_adapter, &info);
 
         AdapterProperties result;
-        result.deviceID = props.deviceID;
-        result.vendorID = props.vendorID;
-        result.name = props.name ? props.name : "WebGPU Device";
+        result.deviceID = info.deviceID;
+        result.vendorID = info.vendorID;
+        result.name = ViewToString(info.device);
+        if (result.name.empty())
+            result.name = ViewToString(info.description);
+        if (result.name.empty())
+            result.name = "WebGPU Device";
         result.dedicatedVideoMemory = 0;
 
-        switch (props.adapterType)
+        switch (info.adapterType)
         {
         case WGPUAdapterType_DiscreteGPU:   result.type = AdapterType::Discrete; break;
         case WGPUAdapterType_IntegratedGPU: result.type = AdapterType::Integrated; break;
         case WGPUAdapterType_CPU:           result.type = AdapterType::Software; break;
         default:                            result.type = AdapterType::Unknown; break;
         }
+
+        wgpuAdapterInfoFreeMembers(info);
         return result;
     }
 
@@ -42,7 +60,6 @@ namespace Cacao
 
     bool WGPUAdapter::IsFeatureSupported(DeviceFeature feature) const
     {
-        // WebGPU feature support is limited compared to Vulkan/DX12
         switch (feature)
         {
         case DeviceFeature::SamplerAnisotropy:
@@ -55,21 +72,21 @@ namespace Cacao
 
     DeviceLimits WGPUAdapter::QueryLimits() const
     {
-        WGPUSupportedLimits limits = {};
+        WGPULimits limits = WGPU_LIMITS_INIT;
         wgpuAdapterGetLimits(m_adapter, &limits);
 
         DeviceLimits result;
-        result.maxTextureSize2D = limits.limits.maxTextureDimension2D;
-        result.maxTextureSize3D = limits.limits.maxTextureDimension3D;
-        result.maxComputeWorkGroupSizeX = limits.limits.maxComputeWorkgroupSizeX;
-        result.maxComputeWorkGroupSizeY = limits.limits.maxComputeWorkgroupSizeY;
-        result.maxComputeWorkGroupSizeZ = limits.limits.maxComputeWorkgroupSizeZ;
-        result.maxComputeSharedMemorySize = limits.limits.maxComputeWorkgroupStorageSize;
-        result.maxBoundDescriptorSets = limits.limits.maxBindGroups;
-        result.maxUniformBufferSize = static_cast<uint32_t>(limits.limits.maxUniformBufferBindingSize);
-        result.maxStorageBufferSize = static_cast<uint32_t>(limits.limits.maxStorageBufferBindingSize);
+        result.maxTextureSize2D = limits.maxTextureDimension2D;
+        result.maxTextureSize3D = limits.maxTextureDimension3D;
+        result.maxComputeWorkGroupSizeX = limits.maxComputeWorkgroupSizeX;
+        result.maxComputeWorkGroupSizeY = limits.maxComputeWorkgroupSizeY;
+        result.maxComputeWorkGroupSizeZ = limits.maxComputeWorkgroupSizeZ;
+        result.maxComputeSharedMemorySize = limits.maxComputeWorkgroupStorageSize;
+        result.maxBoundDescriptorSets = limits.maxBindGroups;
+        result.maxUniformBufferSize = static_cast<uint32_t>(limits.maxUniformBufferBindingSize);
+        result.maxStorageBufferSize = static_cast<uint32_t>(limits.maxStorageBufferBindingSize);
         result.maxSamplerAnisotropy = 16;
-        result.maxBufferSize = limits.limits.maxBufferSize;
+        result.maxBufferSize = limits.maxBufferSize;
         return result;
     }
 
@@ -79,7 +96,7 @@ namespace Cacao
         return std::make_shared<WGPUDevice>(self, info);
     }
 
-    uint32_t WGPUAdapter::FindQueueFamilyIndex(QueueType type) const
+    uint32_t WGPUAdapter::FindQueueFamilyIndex(QueueType) const
     {
         return 0;
     }

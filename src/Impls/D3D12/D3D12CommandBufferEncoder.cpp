@@ -9,6 +9,7 @@
 #include "Impls/D3D12/D3D12ShaderBindingTable.h"
 #include "Impls/D3D12/D3D12PipelineLayout.h"
 #include "Impls/D3D12/D3D12RayTracingPipeline.h"
+#include <vector>
 #ifdef USE_PIX
 #include <pix3.h>
 #endif
@@ -53,7 +54,28 @@ namespace Cacao
 
     void D3D12CommandBufferEncoder::End()
     {
-        CACAO_D3D12_CHECK(m_commandList->Close());
+        HRESULT closeResult = m_commandList->Close();
+        if (FAILED(closeResult))
+        {
+            fprintf(stderr, "D3D12 command list close failed: 0x%08lX\n",
+                    static_cast<unsigned long>(closeResult));
+            auto d3dDevice = std::dynamic_pointer_cast<D3D12Device>(m_device);
+            ComPtr<ID3D12InfoQueue> infoQueue;
+            if (d3dDevice && SUCCEEDED(d3dDevice->GetHandle()->QueryInterface(IID_PPV_ARGS(&infoQueue))))
+            {
+                const UINT64 count = infoQueue->GetNumStoredMessages();
+                for (UINT64 i = 0; i < count && i < 12; ++i)
+                {
+                    SIZE_T length = 0;
+                    infoQueue->GetMessage(i, nullptr, &length);
+                    std::vector<uint8_t> storage(length);
+                    auto* message = reinterpret_cast<D3D12_MESSAGE*>(storage.data());
+                    if (SUCCEEDED(infoQueue->GetMessage(i, message, &length)))
+                        fprintf(stderr, "D3D12 MSG[%llu]: %s\n", i, message->pDescription);
+                }
+            }
+            throw std::runtime_error("D3D12 command list close failed");
+        }
         m_isRecording = false;
     }
 
@@ -321,10 +343,22 @@ namespace Cacao
         {
             auto* d3dTex = static_cast<D3D12Texture*>(tb.Texture.get());
             D3D12_RESOURCE_BARRIER b{};
+            const D3D12_RESOURCE_STATES stateBefore = ToD3D12ResourceState(tb.OldState);
+            const D3D12_RESOURCE_STATES stateAfter = ToD3D12ResourceState(tb.NewState);
+            if (stateBefore == stateAfter)
+            {
+                if (stateAfter == D3D12_RESOURCE_STATE_UNORDERED_ACCESS)
+                {
+                    b.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+                    b.UAV.pResource = d3dTex->GetHandle();
+                    barriers.push_back(b);
+                }
+                continue;
+            }
             b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
             b.Transition.pResource = d3dTex->GetHandle();
-            b.Transition.StateBefore = ToD3D12ResourceState(tb.OldState);
-            b.Transition.StateAfter = ToD3D12ResourceState(tb.NewState);
+            b.Transition.StateBefore = stateBefore;
+            b.Transition.StateAfter = stateAfter;
             b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
             barriers.push_back(b);
             d3dTex->SetCurrentState(tb.NewState);

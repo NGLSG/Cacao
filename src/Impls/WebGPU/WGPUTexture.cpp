@@ -44,7 +44,7 @@ namespace Cacao
         desc.format = ToWGPUFormat(info.Format);
         desc.usage = ToWGPUTextureUsage(info.Usage);
         if (!info.Name.empty())
-            desc.label = info.Name.c_str();
+            desc.label = ToWGPUString(info.Name);
 
         m_texture = wgpuDeviceCreateTexture(device, &desc);
         m_currentState = info.InitialState;
@@ -97,7 +97,7 @@ namespace Cacao
             viewDesc.aspect = WGPUTextureAspect_All;
 
         if (!desc.Name.empty())
-            viewDesc.label = desc.Name.c_str();
+            viewDesc.label = ToWGPUString(desc.Name);
 
         ::WGPUTextureView nativeView = wgpuTextureCreateView(m_texture, &viewDesc);
         return std::make_shared<WGPUTextureViewImpl>(nativeView, shared_from_this(), desc);

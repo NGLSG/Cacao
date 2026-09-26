@@ -2,6 +2,7 @@
 #define CACAO_WGPU_COMMANDBUFFERENCODER_H
 
 #include "CommandBufferEncoder.h"
+#include "Device.h"
 #include "Impls/WebGPU/WGPUCommon.h"
 
 namespace Cacao
@@ -79,6 +80,10 @@ namespace Cacao
         void BindRayTracingDescriptorSets(const Ref<RayTracingPipeline>& pipeline, uint32_t firstSet,
                                           std::span<const Ref<DescriptorSet>> descriptorSets) override;
         void TraceRays(const Ref<ShaderBindingTable>& sbt, uint32_t width, uint32_t height, uint32_t depth) override;
+        void BeginQuery(const Ref<QueryPool>&, uint32_t) override {}
+        void EndQuery(const Ref<QueryPool>&, uint32_t) override {}
+        void WriteTimestamp(const Ref<QueryPool>&, uint32_t) override {}
+        void ResetQueryPool(const Ref<QueryPool>&, uint32_t, uint32_t) override {}
 
         ::WGPUCommandBuffer GetFinishedCommandBuffer() const { return m_commandBuffer; }
     };

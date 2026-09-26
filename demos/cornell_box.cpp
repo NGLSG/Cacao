@@ -7,6 +7,7 @@
 #include <cstring>
 #include <algorithm>
 #include <filesystem>
+#include <span>
 #include "Cacao.hpp"
 
 using namespace Cacao;
@@ -96,7 +97,7 @@ struct CameraConstants
     uint32_t width;
     uint32_t height;
     uint32_t frameIndex;
-    uint32_t _pad;
+    uint32_t samplesPerPixel;
 };
 
 static void MakeLookAt(float* out, float ex, float ey, float ez, float cx, float cy, float cz)
@@ -204,11 +205,7 @@ int main()
 
     const int width = 1024;
     const int height = 768;
-    #ifdef CACAO_USE_VULKAN
-    BackendType selectedBackend = BackendType::Vulkan;
-    #else
     BackendType selectedBackend = BackendType::DirectX12;
-    #endif
     HINSTANCE hInstance = GetModuleHandle(nullptr);
     WNDCLASSEX wc = {};
     wc.cbSize = sizeof(WNDCLASSEX);
@@ -415,6 +412,7 @@ int main()
         .AddBinding(3, DescriptorType::StorageBuffer, 1, ShaderStage::RayClosestHit)
         .AddBinding(4, DescriptorType::StorageBuffer, 1, ShaderStage::RayClosestHit)
         .AddBinding(5, DescriptorType::StorageBuffer, 1, ShaderStage::RayClosestHit)
+        .AddBinding(6, DescriptorType::StorageImage, 1, ShaderStage::RayGen)
         .Build());
 
     auto pipelineLayout = device->CreatePipelineLayout(
@@ -452,22 +450,40 @@ int main()
     InvertMatrix4(viewMat, invViewMat);
     InvertMatrix4(projMat, invProjMat);
 
-    const uint64_t cbSize = (sizeof(CameraConstants) + 255) & ~255;
-    auto cameraBuffer = device->CreateBuffer(BufferBuilder()
-        .SetSize(cbSize)
-        .SetUsage(BufferUsageFlags::UniformBuffer)
-        .SetMemoryUsage(BufferMemoryUsage::CpuToGpu).Build());
+    const uint64_t cameraBufferSize = (sizeof(CameraConstants) + 255) & ~255ull;
 
-    CameraConstants cam;
+    CameraConstants cam = {};
     memcpy(cam.invView, invViewMat, 64);
     memcpy(cam.invProj, invProjMat, 64);
     cam.width = rtWidth;
     cam.height = rtHeight;
     cam.frameIndex = 0;
-    memcpy(cameraBuffer->Map(), &cam, sizeof(cam));
-    cameraBuffer->Unmap();
+    cam.samplesPerPixel = 4; // 1/2 for speed, 4/8 for lower noise
 
-    // === Create output UAV texture ===
+    // One camera buffer per frame-in-flight.  A single shared CPU-visible UBO can be
+    // overwritten by the CPU while an older GPU frame is still reading it.
+    auto firstCameraBuffer = device->CreateBuffer(BufferBuilder()
+        .SetSize(cameraBufferSize)
+        .SetUsage(BufferUsageFlags::UniformBuffer)
+        .SetMemoryUsage(BufferMemoryUsage::CpuToGpu).Build());
+    std::vector<decltype(firstCameraBuffer)> cameraBuffers;
+    cameraBuffers.reserve(framesInFlight);
+    cameraBuffers.push_back(firstCameraBuffer);
+    for (uint32_t i = 1; i < framesInFlight; ++i)
+    {
+        cameraBuffers.push_back(device->CreateBuffer(BufferBuilder()
+            .SetSize(cameraBufferSize)
+            .SetUsage(BufferUsageFlags::UniformBuffer)
+            .SetMemoryUsage(BufferMemoryUsage::CpuToGpu).Build()));
+    }
+    for (auto& cameraBuffer : cameraBuffers)
+    {
+        memcpy(cameraBuffer->Map(), &cam, sizeof(cam));
+        cameraBuffer->Unmap();
+    }
+
+    // === Create display output + linear accumulation UAV textures ===
+    // RTOutput is display-referred 8-bit data copied to the swapchain.
     auto outputImage = device->CreateTexture(
         TextureBuilder()
         .SetType(TextureType::Texture2D)
@@ -477,39 +493,69 @@ int main()
         .SetName("RTOutput")
         .Build());
     outputImage->CreateDefaultViewIfNeeded();
-    std::cout << "Output image: " << rtWidth << "x" << rtHeight << std::endl;
 
-    // Initialize output texture to UAV state
+    // RTAccum stores linear HDR radiance.  Never accumulate in RGBA8_UNORM.
+    auto accumulationImage = device->CreateTexture(
+        TextureBuilder()
+        .SetType(TextureType::Texture2D)
+        .SetSize(rtWidth, rtHeight)
+        .SetFormat(Format::RGBA32_FLOAT)
+        .SetUsage(TextureUsageFlags::Storage)
+        .SetName("RTAccum")
+        .Build());
+    accumulationImage->CreateDefaultViewIfNeeded();
+
+    std::cout << "Output image: " << rtWidth << "x" << rtHeight
+              << ", accumulation: RGBA32_FLOAT" << std::endl;
+
+    // Initialize both UAV textures.  The accumulation image does not need an
+    // explicit clear: frameIndex == 0 overwrites every pixel.
     {
         auto initCmd = device->CreateCommandBufferEncoder();
         initCmd->Begin();
-        TextureBarrier initBarrier;
-        initBarrier.Texture = outputImage;
-        initBarrier.OldState = ResourceState::Undefined;
-        initBarrier.NewState = ResourceState::UnorderedAccess;
-        initCmd->PipelineBarrier(SyncScope::AllCommands, SyncScope::AllCommands, std::span<const TextureBarrier>(&initBarrier, 1));
+        TextureBarrier initBarriers[2];
+        initBarriers[0].Texture = outputImage;
+        initBarriers[0].OldState = ResourceState::Undefined;
+        initBarriers[0].NewState = ResourceState::UnorderedAccess;
+        initBarriers[1].Texture = accumulationImage;
+        initBarriers[1].OldState = ResourceState::Undefined;
+        initBarriers[1].NewState = ResourceState::UnorderedAccess;
+        initCmd->PipelineBarrier(
+            SyncScope::AllCommands, SyncScope::AllCommands,
+            std::span<const TextureBarrier>(initBarriers, 2));
         initCmd->End();
         graphicsQueue->Submit({initCmd});
         graphicsQueue->WaitIdle();
     }
 
-    // === Create descriptor set for RT ===
+    // === Create one descriptor set per frame-in-flight ===
     auto descPool = device->CreateDescriptorPool(
-        DescriptorPoolBuilder().SetMaxSets(1)
-        .AddPoolSize(DescriptorType::AccelerationStructure, 1)
-        .AddPoolSize(DescriptorType::StorageImage, 1)
-        .AddPoolSize(DescriptorType::UniformBuffer, 1)
-        .AddPoolSize(DescriptorType::StorageBuffer, 3)
+        DescriptorPoolBuilder().SetMaxSets(framesInFlight)
+        .AddPoolSize(DescriptorType::AccelerationStructure, framesInFlight)
+        .AddPoolSize(DescriptorType::StorageImage, 2 * framesInFlight)
+        .AddPoolSize(DescriptorType::UniformBuffer, framesInFlight)
+        .AddPoolSize(DescriptorType::StorageBuffer, 3 * framesInFlight)
         .Build());
 
-    auto descSet = descPool->AllocateDescriptorSet(descLayout);
-    descSet->WriteAccelerationStructure({0, tlas.get(), DescriptorType::AccelerationStructure});
-    descSet->WriteTexture({1, outputImage->GetDefaultView(), ResourceState::General, DescriptorType::StorageImage, nullptr, 0});
-    descSet->WriteBuffer({2, cameraBuffer, 0, sizeof(CameraConstants), cbSize, DescriptorType::UniformBuffer, 0});
-    descSet->WriteBuffer({3, vb, 0, sizeof(Vertex), static_cast<uint64_t>(vertices.size() * sizeof(Vertex)), DescriptorType::StorageBuffer, 0});
-    descSet->WriteBuffer({4, ib, 0, sizeof(uint32_t), static_cast<uint64_t>(indices.size() * sizeof(uint32_t)), DescriptorType::StorageBuffer, 0});
-    descSet->WriteBuffer({5, cb, 0, sizeof(float), static_cast<uint64_t>(colors.size() * sizeof(float)), DescriptorType::StorageBuffer, 0});
-    descSet->Update();
+    auto firstDescSet = descPool->AllocateDescriptorSet(descLayout);
+    std::vector<decltype(firstDescSet)> descSets;
+    descSets.reserve(framesInFlight);
+    descSets.push_back(firstDescSet);
+    for (uint32_t i = 1; i < framesInFlight; ++i)
+        descSets.push_back(descPool->AllocateDescriptorSet(descLayout));
+
+    for (uint32_t i = 0; i < framesInFlight; ++i)
+    {
+        auto& descSet = descSets[i];
+        descSet->WriteAccelerationStructure({0, tlas.get(), DescriptorType::AccelerationStructure});
+        descSet->WriteTexture({1, outputImage->GetDefaultView(), ResourceState::General, DescriptorType::StorageImage, nullptr, 0});
+        descSet->WriteBuffer({2, cameraBuffers[i], 0, sizeof(CameraConstants), cameraBufferSize, DescriptorType::UniformBuffer, 0});
+        descSet->WriteBuffer({3, vb, 0, sizeof(Vertex), static_cast<uint64_t>(vertices.size() * sizeof(Vertex)), DescriptorType::StorageBuffer, 0});
+        descSet->WriteBuffer({4, ib, 0, sizeof(uint32_t), static_cast<uint64_t>(indices.size() * sizeof(uint32_t)), DescriptorType::StorageBuffer, 0});
+        descSet->WriteBuffer({5, cb, 0, sizeof(float), static_cast<uint64_t>(colors.size() * sizeof(float)), DescriptorType::StorageBuffer, 0});
+        descSet->WriteTexture({6, accumulationImage->GetDefaultView(), ResourceState::General, DescriptorType::StorageImage, nullptr, 0});
+        descSet->Update();
+    }
 
     std::cout << "Cornell Box ray tracing ready! Rendering..." << std::endl;
 
@@ -548,8 +594,8 @@ int main()
             g_cameraChanged = false;
         }
         cam.frameIndex = totalFrames;
-        memcpy(cameraBuffer->Map(), &cam, sizeof(cam));
-        cameraBuffer->Unmap();
+        memcpy(cameraBuffers[frame]->Map(), &cam, sizeof(cam));
+        cameraBuffers[frame]->Unmap();
 
         int imageIndex = 0;
         if (swapchain->AcquireNextImage(sync, frame, imageIndex) != Result::Success)
@@ -565,8 +611,21 @@ int main()
 
         // 1. Dispatch rays (path tracing with progressive accumulation)
         cmd->BindRayTracingPipeline(rtPipeline);
-        cmd->BindRayTracingDescriptorSets(rtPipeline, 0, {&descSet, 1});
+        auto& frameDescSet = descSets[frame];
+        cmd->BindRayTracingDescriptorSets(rtPipeline, 0, {&frameDescSet, 1});
         cmd->TraceRays(sbt, rtWidth, rtHeight, 1);
+
+        // Make RTAccum UAV writes visible to the next frame's ray-generation read.
+        // Same-state UAV barriers are intentional here.
+        {
+            TextureBarrier accumBarrier;
+            accumBarrier.Texture = accumulationImage;
+            accumBarrier.OldState = ResourceState::UnorderedAccess;
+            accumBarrier.NewState = ResourceState::UnorderedAccess;
+            cmd->PipelineBarrier(
+                SyncScope::AllCommands, SyncScope::AllCommands,
+                std::span<const TextureBarrier>(&accumBarrier, 1));
+        }
 
         // 2. Copy RT output to backbuffer
         {
@@ -598,7 +657,9 @@ int main()
         totalFrames++;
 
         if (totalFrames % 100 == 0)
-            std::cout << "Accumulated " << totalFrames << " samples" << std::endl;
+            std::cout << "Accumulated "
+                      << (static_cast<uint64_t>(totalFrames) * cam.samplesPerPixel)
+                      << " spp (" << totalFrames << " frames)" << std::endl;
     }
 
     graphicsQueue->WaitIdle();

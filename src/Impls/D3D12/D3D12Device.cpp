@@ -26,11 +26,9 @@ namespace Cacao
     {
         auto d3dAdapter = std::dynamic_pointer_cast<D3D12Adapter>(adapter);
 
-#if defined(_DEBUG) || defined(CACAO_ENABLE_GPU_VALIDATION)
         ComPtr<ID3D12Debug> debugController;
         if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debugController))))
             debugController->EnableDebugLayer();
-#endif
 
         HRESULT hr = D3D12CreateDevice(d3dAdapter->GetHandle(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&m_device));
         if (FAILED(hr))
@@ -53,6 +51,10 @@ namespace Cacao
         allocatorDesc.pAdapter = d3dAdapter->GetHandle();
         allocatorDesc.Flags = static_cast<D3D12MA::ALLOCATOR_FLAGS>(D3D12MA_RECOMMENDED_ALLOCATOR_FLAGS);
         CACAO_D3D12_CHECK(D3D12MA::CreateAllocator(&allocatorDesc, &m_allocator));
+
+        ComPtr<ID3D12InfoQueue> infoQueue;
+        if (SUCCEEDED(m_device->QueryInterface(IID_PPV_ARGS(&infoQueue))))
+            infoQueue->SetBreakOnSeverity(D3D12_MESSAGE_SEVERITY_CORRUPTION, FALSE);
 
         CreateDescriptorHeaps();
         InitPipelineLibrary();

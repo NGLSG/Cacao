@@ -1,5 +1,6 @@
-#include "Impls/WebGPU/WGPUDevice.h"
+﻿#include "Impls/WebGPU/WGPUDevice.h"
 #include "Impls/WebGPU/WGPUAdapter.h"
+#include "Impls/WebGPU/WGPUInstance.h"
 #include "Impls/WebGPU/WGPUSwapchain.h"
 #include "Impls/WebGPU/WGPUCommandBufferEncoder.h"
 #include "Impls/WebGPU/WGPUTexture.h"
@@ -7,67 +8,96 @@
 #include "Impls/WebGPU/WGPUPipeline.h"
 #include "Impls/WebGPU/WGPUDescriptorSet.h"
 #include "Impls/WebGPU/WGPUQueue.h"
+#include "Impls/WebGPU/WGPURayTracing.h"
 #include "Impls/WebGPU/WGPUCommon.h"
 #include <iostream>
-#include <thread>
-#include <chrono>
 
 namespace Cacao
 {
-    WGPUDevice::WGPUDevice(Ref<Adapter> adapter, const DeviceCreateInfo& info)
-        : m_parentAdapter(adapter)
+    namespace
     {
-        auto wgpuAdapter = std::dynamic_pointer_cast<WGPUAdapter>(adapter);
+        std::string ViewToString(WGPUStringView view)
+        {
+            if (!view.data || view.length == 0)
+                return {};
+            if (view.length == WGPU_STRLEN)
+                return view.data;
+            return std::string(view.data, view.data + view.length);
+        }
+    }
+
+    void OnDeviceLost(::WGPUDevice const*, WGPUDeviceLostReason, WGPUStringView message, void*, void*)
+    {
+        std::cerr << "[WebGPU DeviceLost] " << ViewToString(message) << std::endl;
+    }
+
+    void OnUncapturedError(::WGPUDevice const*, WGPUErrorType type, WGPUStringView message, void*, void*)
+    {
+        const char* typeStr = "Unknown";
+        switch (type)
+        {
+        case WGPUErrorType_Validation:  typeStr = "Validation"; break;
+        case WGPUErrorType_OutOfMemory: typeStr = "OutOfMemory"; break;
+        case WGPUErrorType_Internal:    typeStr = "Internal"; break;
+        default: break;
+        }
+        std::cerr << "[WebGPU " << typeStr << "] " << ViewToString(message) << std::endl;
+    }
+
+    WGPUDevice::WGPUDevice(Ref<Adapter> adapter, const DeviceCreateInfo& info)
+        : m_parentAdapter(std::move(adapter))
+    {
+        auto wgpuAdapter = std::dynamic_pointer_cast<WGPUAdapter>(m_parentAdapter);
         if (!wgpuAdapter)
             throw std::runtime_error("WGPUDevice created with non-WebGPU adapter");
 
-        struct DeviceResult { ::WGPUDevice device = nullptr; bool done = false; };
+        struct DeviceResult
+        {
+            ::WGPUDevice device = nullptr;
+            bool done = false;
+            bool ok = false;
+        };
         DeviceResult result;
 
-        WGPUDeviceDescriptor desc = {};
-        desc.label = "Cacao WGPUDevice";
+        WGPUDeviceDescriptor desc = WGPU_DEVICE_DESCRIPTOR_INIT;
+        desc.label = ToWGPUString("Cacao WGPUDevice");
+        desc.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowSpontaneous;
+        desc.deviceLostCallbackInfo.callback = OnDeviceLost;
+        desc.uncapturedErrorCallbackInfo.callback = OnUncapturedError;
 
-        wgpuAdapterRequestDevice(wgpuAdapter->GetNativeAdapter(), &desc,
-            [](WGPURequestDeviceStatus status, ::WGPUDevice device, const char* message, void* userdata)
-            {
-                auto* res = static_cast<DeviceResult*>(userdata);
-                if (status == WGPURequestDeviceStatus_Success)
-                    res->device = device;
-                else
-                    std::cerr << "WebGPU device request failed: " << (message ? message : "unknown") << std::endl;
-                res->done = true;
-            }, &result);
-
-        // Dawn's request* callbacks are usually invoked synchronously on the
-        // calling thread; emscripten/WebGPU may dispatch asynchronously.
-        // Spin briefly to let any deferred callback fire.
-        const int kMaxSpins = 10000;
-        int spins = 0;
-        while (!result.done && spins++ < kMaxSpins)
+        WGPURequestDeviceCallbackInfo callback = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
+        callback.mode = WGPUCallbackMode_AllowProcessEvents;
+        callback.userdata1 = &result;
+        callback.callback = [](WGPURequestDeviceStatus status, ::WGPUDevice device,
+                               WGPUStringView message, void* userdata1, void*)
         {
-            std::this_thread::sleep_for(std::chrono::microseconds(100));
-        }
+            auto* res = static_cast<DeviceResult*>(userdata1);
+            if (status == WGPURequestDeviceStatus_Success && device)
+            {
+                res->device = device;
+                res->ok = true;
+            }
+            else
+            {
+                std::cerr << "WebGPU device request failed: " << ViewToString(message) << std::endl;
+            }
+            res->done = true;
+        };
 
-        if (!result.done || !result.device)
-            throw std::runtime_error("Failed to create WebGPU device (timeout or failure)");
+        ::WGPUInstance instance = wgpuAdapter->GetParentInstance();
+        WGPUFuture future = wgpuAdapterRequestDevice(wgpuAdapter->GetNativeAdapter(), &desc, callback);
+
+        WGPUFutureWaitInfo waitInfo = WGPU_FUTURE_WAIT_INFO_INIT;
+        waitInfo.future = future;
+        const uint64_t kTimeoutNs = 10ull * 1000ull * 1000ull * 1000ull;
+        WGPUWaitStatus status = instance
+            ? wgpuInstanceWaitAny(instance, 1, &waitInfo, kTimeoutNs)
+            : WGPUWaitStatus_Error;
+        if (status != WGPUWaitStatus_Success || !result.ok || !result.device)
+            throw std::runtime_error("Failed to create WebGPU device");
 
         m_device = result.device;
-
         m_queue = wgpuDeviceGetQueue(m_device);
-
-        wgpuDeviceSetUncapturedErrorCallback(m_device,
-            [](WGPUErrorType type, const char* message, void*)
-            {
-                const char* typeStr = "Unknown";
-                switch (type)
-                {
-                case WGPUErrorType_Validation:  typeStr = "Validation"; break;
-                case WGPUErrorType_OutOfMemory: typeStr = "OutOfMemory"; break;
-                case WGPUErrorType_Internal:    typeStr = "Internal"; break;
-                default: break;
-                }
-                std::cerr << "[WebGPU " << typeStr << "] " << (message ? message : "") << std::endl;
-            }, nullptr);
     }
 
     WGPUDevice::~WGPUDevice()
@@ -76,9 +106,18 @@ namespace Cacao
         if (m_device) wgpuDeviceRelease(m_device);
     }
 
-    Ref<Queue> WGPUDevice::GetQueue(QueueType type, uint32_t index)
+    ::WGPUInstance WGPUDevice::GetNativeInstance() const
     {
-        return std::make_shared<WGPUQueue>();
+        auto wgpuAdapter = std::dynamic_pointer_cast<WGPUAdapter>(m_parentAdapter);
+        return wgpuAdapter ? wgpuAdapter->GetParentInstance() : nullptr;
+    }
+
+    Ref<Queue> WGPUDevice::GetQueue(QueueType, uint32_t)
+    {
+        if (!m_queue || !m_device)
+            return nullptr;
+        wgpuQueueAddRef(m_queue);
+        return std::make_shared<WGPUQueueImpl>(m_queue, m_device);
     }
 
     Ref<Swapchain> WGPUDevice::CreateSwapchain(const SwapchainCreateInfo& info)
@@ -91,37 +130,43 @@ namespace Cacao
 
     Ref<CommandBufferEncoder> WGPUDevice::CreateCommandBufferEncoder(CommandBufferType type)
     {
-        return std::make_shared<WGPUCommandBufferEncoder>();
+        return std::make_shared<WGPUCommandBufferEncoder>(m_device, type);
     }
 
     void WGPUDevice::ResetCommandPool() {}
-    void WGPUDevice::ReturnCommandBuffer(const Ref<CommandBufferEncoder>& encoder) {}
-    void WGPUDevice::FreeCommandBuffer(const Ref<CommandBufferEncoder>& encoder) {}
-    void WGPUDevice::ResetCommandBuffer(const Ref<CommandBufferEncoder>& encoder) {}
+    void WGPUDevice::ReturnCommandBuffer(const Ref<CommandBufferEncoder>&) {}
+    void WGPUDevice::FreeCommandBuffer(const Ref<CommandBufferEncoder>& encoder)
+    {
+        if (encoder) encoder->Free();
+    }
+    void WGPUDevice::ResetCommandBuffer(const Ref<CommandBufferEncoder>& encoder)
+    {
+        if (encoder) encoder->Reset();
+    }
 
     Ref<Texture> WGPUDevice::CreateTexture(const TextureCreateInfo& info)
     {
-        return std::make_shared<WGPUTexture>(info);
+        return std::make_shared<WGPUTextureImpl>(m_device, info);
     }
 
     Ref<Buffer> WGPUDevice::CreateBuffer(const BufferCreateInfo& info)
     {
-        return std::make_shared<WGPUBuffer>(info);
+        return std::make_shared<WGPUBufferImpl>(m_device, GetNativeInstance(), info);
     }
 
     Ref<Sampler> WGPUDevice::CreateSampler(const SamplerCreateInfo& info)
     {
-        return std::make_shared<WGPUSampler>(info);
+        return std::make_shared<WGPUSampler>(m_device, info);
     }
 
     Ref<DescriptorSetLayout> WGPUDevice::CreateDescriptorSetLayout(const DescriptorSetLayoutCreateInfo& info)
     {
-        return std::make_shared<WGPUDescriptorSetLayout>(info);
+        return std::make_shared<WGPUDescriptorSetLayout>(m_device, info);
     }
 
     Ref<DescriptorPool> WGPUDevice::CreateDescriptorPool(const DescriptorPoolCreateInfo& info)
     {
-        return std::make_shared<WGPUDescriptorPool>(info);
+        return std::make_shared<WGPUDescriptorPool>(m_device, info);
     }
 
     Ref<ShaderModule> WGPUDevice::CreateShaderModule(const ShaderBlob& blob, const ShaderCreateInfo& info)
@@ -131,10 +176,10 @@ namespace Cacao
 
     Ref<PipelineLayout> WGPUDevice::CreatePipelineLayout(const PipelineLayoutCreateInfo& info)
     {
-        return std::make_shared<WGPUPipelineLayout>(info);
+        return std::make_shared<WGPUPipelineLayout>(m_device, info);
     }
 
-    Ref<PipelineCache> WGPUDevice::CreatePipelineCache(std::span<const uint8_t> initialData)
+    Ref<PipelineCache> WGPUDevice::CreatePipelineCache(std::span<const uint8_t>)
     {
         return std::make_shared<WGPUPipelineCache>();
     }
@@ -147,6 +192,11 @@ namespace Cacao
     Ref<ComputePipeline> WGPUDevice::CreateComputePipeline(const ComputePipelineCreateInfo& info)
     {
         return std::make_shared<WGPUComputePipelineImpl>(shared_from_this(), info);
+    }
+
+    Ref<AccelerationStructure> WGPUDevice::CreateAccelerationStructure(const AccelerationStructureCreateInfo& info)
+    {
+        return std::make_shared<WGPUAccelerationStructure>(info);
     }
 
     Ref<Synchronization> WGPUDevice::CreateSynchronization(uint32_t maxFramesInFlight)

@@ -92,13 +92,30 @@ namespace Cacao
             return;
         }
 
+        D3D12_CPU_DESCRIPTOR_HANDLE dest = m_cbvSrvUavCpu;
+        dest.ptr += slot->slot * m_cbvSrvUavDescSize;
+
+        if (info.Type == DescriptorType::StorageImage && d3dView->HasUAV())
+        {
+            auto d3dTexture = std::dynamic_pointer_cast<D3D12Texture>(d3dView->GetTexture());
+            if (!d3dTexture)
+                return;
+            const auto& viewDesc = d3dView->GetDesc();
+            D3D12_UNORDERED_ACCESS_VIEW_DESC uavDesc = {};
+            uavDesc.Format = ToDXGIFormat(viewDesc.FormatOverride != Format::UNDEFINED
+                ? viewDesc.FormatOverride : d3dTexture->GetFormat());
+            uavDesc.ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2D;
+            uavDesc.Texture2D.MipSlice = viewDesc.BaseMipLevel;
+            d3dDevice->GetHandle()->CreateUnorderedAccessView(
+                d3dTexture->GetHandle(), nullptr, &uavDesc, dest);
+            m_dirty = true;
+            return;
+        }
+
         uint64_t resHash = srcHandle.ptr;
         if (m_bindingHashes[info.Binding] == resHash) return;
         m_bindingHashes[info.Binding] = resHash;
         m_dirty = true;
-
-        D3D12_CPU_DESCRIPTOR_HANDLE dest = m_cbvSrvUavCpu;
-        dest.ptr += slot->slot * m_cbvSrvUavDescSize;
 
         d3dDevice->GetHandle()->CopyDescriptorsSimple(1, dest, srcHandle,
                                                        D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);

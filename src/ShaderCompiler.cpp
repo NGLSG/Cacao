@@ -55,6 +55,8 @@ namespace Cacao
             targetDesc.profile = m_globalSession->findProfile("metal");
             break;
         case BackendType::WebGPU:
+            // Dawn's supported raster path consumes WGSL. Ray-tracing entry points
+            // opt into SPIR-V through ShaderCreateInfo::Profile.
             targetDesc.format = SLANG_WGSL;
             break;
         default:
@@ -75,7 +77,7 @@ namespace Cacao
         // Ray-query shaders can request SPIR-V 1.4 without changing that default.
         Slang::ComPtr<slang::ISession> profileSession;
         slang::ISession* compileSession = m_session.get();
-        if (m_targetBackend == BackendType::Vulkan && !info.Profile.empty())
+        if ((m_targetBackend == BackendType::Vulkan || m_targetBackend == BackendType::WebGPU) && !info.Profile.empty())
         {
             TargetDesc targetDesc = {};
             targetDesc.format = SLANG_SPIRV;

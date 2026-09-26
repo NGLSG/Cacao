@@ -12,17 +12,18 @@ namespace Cacao
     {
     private:
         ::WGPUBuffer m_buffer = nullptr;
+        ::WGPUBuffer m_staging = nullptr;
         ::WGPUDevice m_wgpuDevice = nullptr;
+        ::WGPUInstance m_instance = nullptr;
         BufferCreateInfo m_createInfo;
         void* m_mappedPtr = nullptr;
-        bool m_persistentlyMapped = false;
 
         friend class WGPUDevice;
         friend class WGPUCommandBufferEncoder;
         friend class WGPUDescriptorSet;
 
     public:
-        WGPUBufferImpl(::WGPUDevice device, const BufferCreateInfo& info);
+        WGPUBufferImpl(::WGPUDevice device, ::WGPUInstance instance, const BufferCreateInfo& info);
         ~WGPUBufferImpl() override;
 
         uint64_t GetSize() const override;

@@ -1,48 +1,91 @@
 #include "Impls/WebGPU/WGPUBuffer.h"
 #include <cstring>
+#include <stdexcept>
+#include <vector>
 
 namespace Cacao
 {
-    WGPUBufferImpl::WGPUBufferImpl(::WGPUDevice device, const BufferCreateInfo& info)
-        : m_wgpuDevice(device), m_createInfo(info)
+    namespace
     {
-        WGPUBufferDescriptor desc = {};
-        desc.size = info.Size;
-        desc.usage = ToWGPUBufferUsage(info.Usage, info.MemoryUsage);
-        desc.mappedAtCreation = (info.MemoryUsage == BufferMemoryUsage::CpuToGpu ||
-                                 info.MemoryUsage == BufferMemoryUsage::CpuOnly);
-        if (!info.Name.empty())
-            desc.label = info.Name.c_str();
-
-        m_buffer = wgpuDeviceCreateBuffer(device, &desc);
-
-        if (desc.mappedAtCreation)
+        bool WaitForBufferMap(::WGPUInstance instance, ::WGPUBuffer buffer, WGPUMapMode mode, uint64_t size)
         {
-            m_mappedPtr = wgpuBufferGetMappedRange(m_buffer, 0, info.Size);
-            m_persistentlyMapped = true;
+            if (!instance || !buffer)
+                return false;
 
-            if (info.InitialData && m_mappedPtr)
+            struct MapResult
             {
-                memcpy(m_mappedPtr, info.InitialData, info.Size);
-                wgpuBufferUnmap(m_buffer);
-                m_mappedPtr = nullptr;
-                m_persistentlyMapped = false;
-            }
+                bool done = false;
+                bool ok = false;
+            } result;
+
+            WGPUBufferMapCallbackInfo callback = WGPU_BUFFER_MAP_CALLBACK_INFO_INIT;
+            callback.mode = WGPUCallbackMode_AllowProcessEvents;
+            callback.userdata1 = &result;
+            callback.callback = [](WGPUMapAsyncStatus status, WGPUStringView, void* userdata1, void*)
+            {
+                auto* mapResult = static_cast<MapResult*>(userdata1);
+                mapResult->ok = status == WGPUMapAsyncStatus_Success;
+                mapResult->done = true;
+            };
+
+            WGPUFuture future = wgpuBufferMapAsync(buffer, mode, 0, static_cast<size_t>(size), callback);
+            WGPUFutureWaitInfo waitInfo = WGPU_FUTURE_WAIT_INFO_INIT;
+            waitInfo.future = future;
+            const uint64_t timeoutNs = 10ull * 1000ull * 1000ull * 1000ull;
+            WGPUWaitStatus status = wgpuInstanceWaitAny(instance, 1, &waitInfo, timeoutNs);
+            return status == WGPUWaitStatus_Success && result.ok;
+        }
+    }
+
+    WGPUBufferImpl::WGPUBufferImpl(::WGPUDevice device, ::WGPUInstance instance, const BufferCreateInfo& info)
+        : m_wgpuDevice(device), m_instance(instance), m_createInfo(info)
+    {
+        const bool hostVisible = info.MemoryUsage == BufferMemoryUsage::CpuToGpu ||
+                                 info.MemoryUsage == BufferMemoryUsage::CpuOnly ||
+                                 info.MemoryUsage == BufferMemoryUsage::GpuToCpu;
+
+        WGPUBufferDescriptor gpuDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
+        gpuDesc.size = info.Size;
+        gpuDesc.usage = ToWGPUBufferUsage(info.Usage, BufferMemoryUsage::GpuOnly);
+        if (hostVisible)
+            gpuDesc.usage |= info.MemoryUsage == BufferMemoryUsage::GpuToCpu
+                ? WGPUBufferUsage_CopySrc : WGPUBufferUsage_CopyDst;
+        if (!info.Name.empty())
+            gpuDesc.label = ToWGPUString(info.Name);
+        m_buffer = wgpuDeviceCreateBuffer(device, &gpuDesc);
+        if (!m_buffer)
+            throw std::runtime_error("Failed to create WebGPU buffer");
+
+        if (!hostVisible)
+            return;
+
+        WGPUBufferDescriptor stagingDesc = WGPU_BUFFER_DESCRIPTOR_INIT;
+        stagingDesc.size = info.Size;
+        stagingDesc.usage = info.MemoryUsage == BufferMemoryUsage::GpuToCpu
+            ? WGPUBufferUsage_MapRead | WGPUBufferUsage_CopyDst
+            : WGPUBufferUsage_MapWrite | WGPUBufferUsage_CopySrc;
+        stagingDesc.mappedAtCreation = info.MemoryUsage != BufferMemoryUsage::GpuToCpu;
+        stagingDesc.label = ToWGPUString(info.Name.empty() ? "CacaoStaging" : info.Name + "Staging");
+        m_staging = wgpuDeviceCreateBuffer(device, &stagingDesc);
+        if (!m_staging)
+            throw std::runtime_error("Failed to create WebGPU staging buffer");
+
+        if (stagingDesc.mappedAtCreation)
+        {
+            m_mappedPtr = wgpuBufferGetMappedRange(m_staging, 0, info.Size);
+            if (info.InitialData && m_mappedPtr)
+                memcpy(m_mappedPtr, info.InitialData, static_cast<size_t>(info.Size));
         }
     }
 
     WGPUBufferImpl::~WGPUBufferImpl()
     {
-        if (m_mappedPtr)
-        {
-            wgpuBufferUnmap(m_buffer);
-            m_mappedPtr = nullptr;
-        }
+        if (m_mappedPtr && m_staging)
+            wgpuBufferUnmap(m_staging);
+        if (m_staging)
+            wgpuBufferRelease(m_staging);
         if (m_buffer)
-        {
             wgpuBufferRelease(m_buffer);
-            m_buffer = nullptr;
-        }
     }
 
     uint64_t WGPUBufferImpl::GetSize() const { return m_createInfo.Size; }
@@ -53,38 +96,48 @@ namespace Cacao
     {
         if (m_mappedPtr)
             return m_mappedPtr;
+        if (!m_staging || !m_instance)
+            return nullptr;
 
-        // For CpuToGpu buffers that were unmapped, we need to re-map synchronously.
-        // Dawn supports mappedAtCreation but async map for subsequent maps.
-        // We create a new mapped-at-creation buffer and copy on Unmap.
-        // Simpler approach: use the already-mapped pointer if available.
-        // For robust implementation, we do synchronous map via wgpuBufferMapAsync + spin.
+        const bool writable = m_createInfo.MemoryUsage != BufferMemoryUsage::GpuToCpu;
+        const WGPUMapMode mode = writable ? WGPUMapMode_Write : WGPUMapMode_Read;
+        if (!WaitForBufferMap(m_instance, m_staging, mode, m_createInfo.Size))
+            return nullptr;
 
-        // Dawn's mappedAtCreation gives us the pointer at creation. After Unmap, we can't
-        // easily re-map a MapWrite buffer synchronously. The pattern used in Cacao (Map/Write/Unmap
-        // at init, then never again) means this path is rarely hit.
-        // For now, return nullptr for re-map attempts on already-unmapped buffers.
-        return nullptr;
+        m_mappedPtr = writable
+            ? wgpuBufferGetMappedRange(m_staging, 0, m_createInfo.Size)
+            : const_cast<void*>(wgpuBufferGetConstMappedRange(m_staging, 0, m_createInfo.Size));
+        return m_mappedPtr;
     }
 
     void WGPUBufferImpl::Unmap()
     {
-        if (m_mappedPtr)
-        {
-            wgpuBufferUnmap(m_buffer);
-            m_mappedPtr = nullptr;
-            m_persistentlyMapped = false;
-        }
+        if (!m_mappedPtr || !m_staging)
+            return;
+
+        wgpuBufferUnmap(m_staging);
+        m_mappedPtr = nullptr;
+        if (m_createInfo.MemoryUsage == BufferMemoryUsage::GpuToCpu || !m_wgpuDevice || !m_buffer)
+            return;
+
+        WGPUCommandEncoderDescriptor encoderDesc = WGPU_COMMAND_ENCODER_DESCRIPTOR_INIT;
+        ::WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(m_wgpuDevice, &encoderDesc);
+        wgpuCommandEncoderCopyBufferToBuffer(encoder, m_staging, 0, m_buffer, 0, m_createInfo.Size);
+        WGPUCommandBufferDescriptor commandDesc = WGPU_COMMAND_BUFFER_DESCRIPTOR_INIT;
+        ::WGPUCommandBuffer command = wgpuCommandEncoderFinish(encoder, &commandDesc);
+        ::WGPUQueue queue = wgpuDeviceGetQueue(m_wgpuDevice);
+        wgpuQueueSubmit(queue, 1, &command);
+        wgpuQueueRelease(queue);
+        wgpuCommandBufferRelease(command);
+        wgpuCommandEncoderRelease(encoder);
     }
 
-    void WGPUBufferImpl::Flush(uint64_t offset, uint64_t size)
+    void WGPUBufferImpl::Flush(uint64_t, uint64_t)
     {
-        // WebGPU guarantees coherency on Unmap; no explicit flush needed.
-        // If buffer is still mapped, unmap will flush.
     }
 
     uint64_t WGPUBufferImpl::GetDeviceAddress() const
     {
-        return 0; // WebGPU does not expose buffer device addresses
+        return 0;
     }
 }
