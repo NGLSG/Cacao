@@ -41,6 +41,15 @@ namespace Cacao
         case DeviceFeature::MultiDrawIndirect:
         case DeviceFeature::FillModeNonSolid:
             return true;
+        case DeviceFeature::VariableRateShading:
+        {
+            ComPtr<ID3D12Device> device;
+            D3D12_FEATURE_DATA_D3D12_OPTIONS6 options{};
+            return SUCCEEDED(D3D12CreateDevice(m_adapter.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&device))) &&
+                   SUCCEEDED(device->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS6, &options, sizeof(options))) &&
+                   options.VariableShadingRateTier >= D3D12_VARIABLE_SHADING_RATE_TIER_2 &&
+                   options.ShadingRateImageTileSize != 0;
+        }
         case DeviceFeature::RayTracing:
         case DeviceFeature::RayTracingPipeline:
         case DeviceFeature::RayTracingQuery:

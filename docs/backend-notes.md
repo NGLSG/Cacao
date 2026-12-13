@@ -31,6 +31,7 @@ This backend is ON by default on Windows. It links `d3d12` and `dxgi`, and compi
 - Pipeline layouts become root signatures, with descriptor writes placed in heaps managed by Cacao.
 - DXR acceleration structures, ray pipelines, SBTs, timeline fences, query heaps, and the pipeline library are implemented.
 - Texture uploads observe D3D12's 256-byte row pitch. `BufferRowLength` receives the aligned width in pixels.
+- Shading-rate images require tier 2 VRS. D3D12 fixes the tile size in hardware. Query `GetTileSize()` on the image before choosing tile coordinates. `SetRate` edits the CPU grid, `Upload` stages it, and `SetShadingRateImage` records the copy and transitions the texture to `ResourceState::ShadingRateSource`. Wait for the previous upload to finish before reusing the staging buffer.
 - `InstanceFeature::ValidationLayer` enables the D3D12 debug layer.
 
 ## Direct3D 11

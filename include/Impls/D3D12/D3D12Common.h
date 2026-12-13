@@ -74,6 +74,7 @@ namespace Cacao
         case ResourceState::CopyDest:       return D3D12_RESOURCE_STATE_COPY_DEST;
         case ResourceState::Present:        return D3D12_RESOURCE_STATE_PRESENT;
         case ResourceState::UnorderedAccess:  return D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+        case ResourceState::ShadingRateSource: return D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE;
         default:                            return D3D12_RESOURCE_STATE_COMMON;
         }
     }

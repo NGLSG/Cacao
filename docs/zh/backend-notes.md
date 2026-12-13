@@ -28,6 +28,7 @@ Windows 默认开启，链接 `d3d12` 和 `dxgi`，并编译 `third_party/D3D12M
 - pipeline layout 映射为 root signature，描述符写入到 Cacao 管理的 descriptor heap。
 - 支持 DXR 加速结构、光追管线、SBT、时间线 fence、查询堆和 pipeline library。
 - 纹理上传需要遵守 D3D12 的 256 字节行对齐。`BufferImageCopy::BufferRowLength` 填写对齐后的像素宽度。
+- 着色率图像要求设备支持二级可变着色率。D3D12 的图块大小由硬件决定，请用图像的 `GetTileSize()` 获取实际大小。`SetRate` 修改 CPU 侧网格，`Upload` 写入暂存缓冲区，`SetShadingRateImage` 录制复制并将纹理转换到 `ResourceState::ShadingRateSource`。再次使用暂存缓冲区前，先等待上次上传完成。
 - `InstanceFeature::ValidationLayer` 打开 D3D12 调试层。
 
 ## Direct3D 11

@@ -407,16 +407,24 @@ namespace Cacao
         default: break;
         }
 
-        if (oldState == newState) return;
+        TransitionTexture(*d3dTex, newState);
+    }
 
-        D3D12_RESOURCE_BARRIER barrier{};
-        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-        barrier.Transition.pResource = d3dTex->GetHandle();
-        barrier.Transition.StateBefore = ToD3D12ResourceState(oldState);
-        barrier.Transition.StateAfter = ToD3D12ResourceState(newState);
-        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
-        m_commandList->ResourceBarrier(1, &barrier);
-        d3dTex->SetCurrentState(newState);
+    void D3D12CommandBufferEncoder::TransitionTexture(D3D12Texture& texture, ResourceState state)
+    {
+        const auto before = ToD3D12ResourceState(texture.GetCurrentState());
+        const auto after = ToD3D12ResourceState(state);
+        if (before != after)
+        {
+            D3D12_RESOURCE_BARRIER barrier{};
+            barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+            barrier.Transition.pResource = texture.GetHandle();
+            barrier.Transition.StateBefore = before;
+            barrier.Transition.StateAfter = after;
+            barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+            m_commandList->ResourceBarrier(1, &barrier);
+        }
+        texture.SetCurrentState(state);
     }
 
     void D3D12CommandBufferEncoder::TransitionBuffer(const Ref<Buffer>& buffer,

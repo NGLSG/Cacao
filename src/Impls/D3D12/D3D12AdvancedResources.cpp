@@ -189,11 +189,10 @@ namespace Cacao
                 &desc, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(&m_resource)));
 
             UINT tileCount = 0;
-            D3D12_PACKED_MIP_INFO packed{};
             D3D12_TILE_SHAPE shape{};
-            UINT subresourceCount = 1;
+            // Only the resource-wide tile count and standard shape are needed.
             device->GetHandle()->GetResourceTiling(
-                m_resource.Get(), &tileCount, &packed, &shape, &subresourceCount, 0, nullptr);
+                m_resource.Get(), &tileCount, nullptr, &shape, nullptr, 0, nullptr);
             m_tileWidth = shape.WidthInTexels;
             m_tileHeight = shape.HeightInTexels;
             m_tileMemorySize = D3D12_TILED_RESOURCE_TILE_SIZE_IN_BYTES;
@@ -201,7 +200,8 @@ namespace Cacao
             heapDesc.SizeInBytes = static_cast<UINT64>(std::max(1u, tileCount)) * m_tileMemorySize;
             heapDesc.Properties.Type = D3D12_HEAP_TYPE_DEFAULT;
             heapDesc.Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
-            heapDesc.Flags = D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES;
+            heapDesc.Flags = (desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)
+                ? D3D12_HEAP_FLAG_ALLOW_ONLY_RT_DS_TEXTURES : D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES;
             CACAO_D3D12_CHECK(device->GetHandle()->CreateHeap(&heapDesc, IID_PPV_ARGS(&m_heap)));
 
             TextureCreateInfo textureInfo{};
@@ -231,7 +231,6 @@ namespace Cacao
             std::vector<D3D12_TILE_RANGE_FLAGS> rangeFlags;
             std::vector<UINT> heapOffsets;
             std::vector<UINT> rangeCounts;
-            std::vector<ID3D12Heap*> heaps;
             for (const auto& mapping : m_pending)
             {
                 D3D12_TILED_RESOURCE_COORDINATE coordinate{};
@@ -250,12 +249,11 @@ namespace Cacao
                 rangeFlags.push_back(mapping.Mapped ? D3D12_TILE_RANGE_FLAG_NONE : D3D12_TILE_RANGE_FLAG_NULL);
                 heapOffsets.push_back(static_cast<UINT>(mapping.MemoryOffset / m_tileMemorySize));
                 rangeCounts.push_back(region.NumTiles);
-                heaps.push_back(mapping.Mapped ? m_heap.Get() : nullptr);
             }
             ID3D12Heap* heap = m_heap.Get();
             queue->UpdateTileMappings(
                 m_resource.Get(), static_cast<UINT>(coordinates.size()), coordinates.data(), regions.data(),
-                heap, static_cast<UINT>(heaps.size()), rangeFlags.data(), heapOffsets.data(),
+                heap, static_cast<UINT>(rangeFlags.size()), rangeFlags.data(), heapOffsets.data(),
                 rangeCounts.data(), D3D12_TILE_MAPPING_FLAG_NONE);
             m_pending.clear();
         }
@@ -275,17 +273,20 @@ namespace Cacao
     {
     public:
         D3D12ShadingRateImage(const Ref<D3D12Device>& device, const ShadingRateImageCreateInfo& info)
-            : m_device(device), m_tileSize(info.TileSize == 0 ? 16u : info.TileSize)
+            : m_device(device)
         {
             if (!device || !device->GetHandle())
                 throw std::runtime_error("Shading-rate image requires a D3D12 device");
             D3D12_FEATURE_DATA_D3D12_OPTIONS6 options{};
             CACAO_D3D12_CHECK(device->GetHandle()->CheckFeatureSupport(
                 D3D12_FEATURE_D3D12_OPTIONS6, &options, sizeof(options)));
-            if (options.VariableShadingRateTier == D3D12_VARIABLE_SHADING_RATE_TIER_NOT_SUPPORTED)
-                throw std::runtime_error("D3D12 device does not support variable-rate shading");
-            const uint32_t tilesX = std::max(1u, (info.Width + m_tileSize - 1) / m_tileSize);
-            const uint32_t tilesY = std::max(1u, (info.Height + m_tileSize - 1) / m_tileSize);
+            if (options.VariableShadingRateTier < D3D12_VARIABLE_SHADING_RATE_TIER_2 ||
+                !options.ShadingRateImageTileSize)
+                throw std::runtime_error("D3D12 shading-rate images require variable-rate shading tier 2");
+            // The rasterizer fixes the tile size on D3D12.
+            m_tileSize = options.ShadingRateImageTileSize;
+            const uint32_t tilesX = 1 + (std::max(1u, info.Width) - 1) / m_tileSize;
+            const uint32_t tilesY = 1 + (std::max(1u, info.Height) - 1) / m_tileSize;
             m_rates.assign(static_cast<size_t>(tilesX) * tilesY, static_cast<uint8_t>(D3D12_SHADING_RATE_1X1));
             TextureCreateInfo textureInfo{};
             textureInfo.Width = tilesX;
@@ -299,15 +300,16 @@ namespace Cacao
             bufferInfo.Usage = BufferUsageFlags::TransferSrc;
             bufferInfo.MemoryUsage = BufferMemoryUsage::CpuToGpu;
             m_staging = std::static_pointer_cast<D3D12Buffer>(device->CreateBuffer(bufferInfo));
+            Upload();
         }
 
         Ref<Texture> GetTexture() const override { return m_texture; }
         uint32_t GetTileSize() const override { return m_tileSize; }
         void SetRate(uint32_t tileX, uint32_t tileY, ShadingRate rate) override
         {
-            const size_t index = static_cast<size_t>(tileY) * m_texture->GetWidth() + tileX;
-            if (index >= m_rates.size())
+            if (tileX >= m_texture->GetWidth() || tileY >= m_texture->GetHeight())
                 throw std::out_of_range("Shading rate tile is outside the image");
+            const size_t index = static_cast<size_t>(tileY) * m_texture->GetWidth() + tileX;
             m_rates[index] = static_cast<uint8_t>(ToD3D12Rate(rate));
         }
         void Upload() override
@@ -318,28 +320,26 @@ namespace Cacao
             m_staging->Unmap();
             m_uploadPending = true;
         }
-        void Record(ID3D12GraphicsCommandList5* commandList)
+    private:
+        friend class D3D12CommandBufferEncoder;
+
+        void RecordUpload(ID3D12GraphicsCommandList5* commandList)
         {
-            if (m_uploadPending)
-            {
-                D3D12_TEXTURE_COPY_LOCATION source{};
-                source.pResource = m_staging->GetHandle();
-                source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-                source.PlacedFootprint.Footprint.Format = DXGI_FORMAT_R8_UINT;
-                source.PlacedFootprint.Footprint.Width = m_texture->GetWidth();
-                source.PlacedFootprint.Footprint.Height = m_texture->GetHeight();
-                source.PlacedFootprint.Footprint.Depth = 1;
-                source.PlacedFootprint.Footprint.RowPitch = m_rowPitch;
-                D3D12_TEXTURE_COPY_LOCATION destination{};
-                destination.pResource = m_texture->GetHandle();
-                destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-                commandList->CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
-                m_uploadPending = false;
-            }
-            commandList->RSSetShadingRateImage(m_texture->GetHandle());
+            D3D12_TEXTURE_COPY_LOCATION source{};
+            source.pResource = m_staging->GetHandle();
+            source.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+            source.PlacedFootprint.Footprint.Format = DXGI_FORMAT_R8_UINT;
+            source.PlacedFootprint.Footprint.Width = m_texture->GetWidth();
+            source.PlacedFootprint.Footprint.Height = m_texture->GetHeight();
+            source.PlacedFootprint.Footprint.Depth = 1;
+            source.PlacedFootprint.Footprint.RowPitch = m_rowPitch;
+            D3D12_TEXTURE_COPY_LOCATION destination{};
+            destination.pResource = m_texture->GetHandle();
+            destination.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+            commandList->CopyTextureRegion(&destination, 0, 0, 0, &source, nullptr);
+            m_uploadPending = false;
         }
 
-    private:
         Ref<D3D12Device> m_device;
         Ref<D3D12Texture> m_texture;
         Ref<D3D12Buffer> m_staging;
@@ -374,9 +374,17 @@ namespace Cacao
     void D3D12CommandBufferEncoder::SetShadingRateImage(const Ref<ShadingRateImage>& image)
     {
         auto shading = std::dynamic_pointer_cast<D3D12ShadingRateImage>(image);
-        if (!shading)
-            throw std::runtime_error("Shading-rate image is not a D3D12 shading-rate image");
-        shading->Record(m_commandList.Get());
+        if (!shading || shading->m_device != m_device)
+            throw std::invalid_argument("Shading-rate image must belong to the command buffer's D3D12 device");
+        auto& texture = *shading->m_texture;
+        if (shading->m_uploadPending)
+        {
+            m_commandList->RSSetShadingRateImage(nullptr);
+            TransitionTexture(texture, ResourceState::CopyDest);
+            shading->RecordUpload(m_commandList.Get());
+        }
+        TransitionTexture(texture, ResourceState::ShadingRateSource);
+        m_commandList->RSSetShadingRateImage(texture.GetHandle());
     }
     void D3D12CommandBufferEncoder::SetShadingRateCombiners(ShadingRateCombiner pipeline, ShadingRateCombiner primitive)
     {

@@ -25,6 +25,7 @@ namespace Cacao
         HostRead = 1 << 13,
         HostWrite = 1 << 14,
         General = 1 << 15,
+        ShadingRateSource = 1 << 16,
     };
     inline ResourceState operator|(ResourceState a, ResourceState b)
     {

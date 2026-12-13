@@ -18,6 +18,7 @@ namespace Cacao
         friend class D3D12Device;
         friend class D3D12Queue;
         ID3D12GraphicsCommandList6* GetHandle() const { return m_commandList.Get(); }
+        void TransitionTexture(class D3D12Texture& texture, ResourceState state);
 
     public:
         D3D12CommandBufferEncoder(const Ref<Device>& device, CommandBufferType type,
