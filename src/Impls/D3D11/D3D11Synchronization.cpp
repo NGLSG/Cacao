@@ -4,31 +4,23 @@
 namespace Cacao
 {
     D3D11Synchronization::D3D11Synchronization(const Ref<D3D11Device>& device, uint32_t maxFramesInFlight)
-        : m_device(device), m_maxFramesInFlight(maxFramesInFlight)
+        : m_maxFramesInFlight(maxFramesInFlight), m_eventQueries(maxFramesInFlight), m_device(device)
     {
-        m_eventQueries.resize(maxFramesInFlight);
-        D3D11_QUERY_DESC desc = {};
-        desc.Query = D3D11_QUERY_EVENT;
-        for (uint32_t i = 0; i < maxFramesInFlight; i++)
-            CACAO_D3D11_CHECK(device->GetNativeDevice()->CreateQuery(&desc, &m_eventQueries[i]));
     }
 
     void D3D11Synchronization::WaitForFrame(uint32_t frameIndex) const
     {
         if (frameIndex >= m_maxFramesInFlight)
             throw std::out_of_range("D3D11Synchronization::WaitForFrame: frameIndex out of range");
+        // An unused frame is already available. GetData is only valid after End.
+        auto* query = m_eventQueries[frameIndex].Get();
+        if (!query)
+            return;
         auto* ctx = m_device->GetImmediateContext();
-        BOOL done = FALSE;
-        HRESULT hr = S_FALSE;
-        while ((hr = ctx->GetData(m_eventQueries[frameIndex].Get(), &done, sizeof(BOOL), 0)) == S_FALSE)
-        {
-            // Spin-wait
-        }
-        if (FAILED(hr))
-        {
-            fprintf(stderr, "D3D11Synchronization::WaitForFrame: GetData failed: 0x%08lX\n",
-                    static_cast<unsigned long>(hr));
-        }
+        HRESULT hr;
+        while ((hr = ctx->GetData(query, nullptr, 0, 0)) == S_FALSE)
+            SwitchToThread();
+        CACAO_D3D11_CHECK(hr);
     }
 
     void D3D11Synchronization::ResetFrameFence(uint32_t frameIndex) const
@@ -51,6 +43,12 @@ namespace Cacao
     {
         if (frameIndex >= m_maxFramesInFlight)
             throw std::out_of_range("D3D11Synchronization::SignalFrame: frameIndex out of range");
-        m_device->GetImmediateContext()->End(m_eventQueries[frameIndex].Get());
+        auto& query = m_eventQueries[frameIndex];
+        if (!query)
+        {
+            D3D11_QUERY_DESC desc{D3D11_QUERY_EVENT, 0};
+            CACAO_D3D11_CHECK(m_device->GetNativeDevice()->CreateQuery(&desc, &query));
+        }
+        m_device->GetImmediateContext()->End(query.Get());
     }
 }

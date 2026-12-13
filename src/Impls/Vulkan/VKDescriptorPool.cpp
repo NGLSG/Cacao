@@ -67,6 +67,11 @@ namespace Cacao
             throw std::runtime_error("Failed to create Vulkan descriptor pool");
         }
     }
+    VKDescriptorPool::~VKDescriptorPool()
+    {
+        if (m_descriptorPool)
+            m_device->GetHandle().destroyDescriptorPool(m_descriptorPool);
+    }
     Ref<VKDescriptorPool> VKDescriptorPool::Create(const Ref<Device>& device,
                                                    const DescriptorPoolCreateInfo& createInfo)
     {

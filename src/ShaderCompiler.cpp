@@ -464,19 +464,10 @@ namespace Cacao
         {
             for (auto& rb : refl.ResourceBindings)
             {
-                auto& existing = merged[rb.Set][rb.Binding];
-                if (existing.Count == 0)
-                {
-                    existing.Binding = rb.Binding;
-                    existing.Type = rb.Type;
-                    existing.Count = rb.Count;
-                    existing.StageFlags = rb.StageFlags;
-                }
-                else
-                {
-                    existing.StageFlags = static_cast<ShaderStage>(
-                        static_cast<uint32_t>(existing.StageFlags) | static_cast<uint32_t>(rb.StageFlags));
-                }
+                auto [slot, inserted] = merged[rb.Set].try_emplace(rb.Binding,
+                    DescriptorSetLayoutBinding{rb.Binding, rb.Type, rb.Count, rb.StageFlags, {}});
+                if (!inserted)
+                    slot->second.StageFlags |= rb.StageFlags;
             }
         }
         std::vector<DescriptorSetLayoutCreateInfo> result;

@@ -36,6 +36,7 @@ namespace Cacao
     {
         switch (format)
         {
+        case Format::R8_UINT:             return DXGI_FORMAT_R8_UINT;
         case Format::R8_UNORM:            return DXGI_FORMAT_R8_UNORM;
         case Format::RG8_UNORM:           return DXGI_FORMAT_R8G8_UNORM;
         case Format::RGBA8_UNORM:         return DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -92,6 +93,7 @@ namespace Cacao
     {
         switch (format)
         {
+        case DXGI_FORMAT_R8_UINT:
         case DXGI_FORMAT_R8_UNORM:
         case DXGI_FORMAT_R8_SNORM:       return 1;
         case DXGI_FORMAT_R8G8_UNORM:

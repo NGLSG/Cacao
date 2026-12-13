@@ -13,6 +13,9 @@ namespace Cacao
         DescriptorPoolCreateInfo m_createInfo;
     public:
         VKDescriptorPool(const Ref<Device>& device, const DescriptorPoolCreateInfo& createInfo);
+        ~VKDescriptorPool() override;
+        VKDescriptorPool(const VKDescriptorPool&) = delete;
+        VKDescriptorPool& operator=(const VKDescriptorPool&) = delete;
         static Ref<VKDescriptorPool> Create(const Ref<Device>& device, const DescriptorPoolCreateInfo& createInfo);
         void Reset() override;
         Ref<DescriptorSet> AllocateDescriptorSet(const Ref<DescriptorSetLayout>& layout) override;

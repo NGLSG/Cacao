@@ -49,6 +49,11 @@ namespace Cacao
             throw std::runtime_error("Failed to create Vulkan Descriptor Set Layout");
         }
     }
+    VKDescriptorSetLayout::~VKDescriptorSetLayout()
+    {
+        if (m_descriptorSetLayout)
+            m_device->GetHandle().destroyDescriptorSetLayout(m_descriptorSetLayout);
+    }
     Ref<VKDescriptorSetLayout> VKDescriptorSetLayout::Create(const Ref<Device>& device,
                                                              const DescriptorSetLayoutCreateInfo& info)
     {
