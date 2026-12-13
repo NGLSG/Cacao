@@ -1,4 +1,4 @@
-#include "Cacao.hpp"
+#include "CacaoEasy.h"
 #include <iostream>
 #include <stdexcept>
 #include <string_view>
@@ -93,6 +93,27 @@ static int TestD3D11()
     }
     device.reset();
     Check(lifetime.expired(), "Queue retained the device after its last owner was released");
+
+    // Exercise the header-only API as a DLL consumer, including reuse of a swapchain frame.
+    const auto module = GetModuleHandleW(nullptr);
+    std::unique_ptr<std::remove_pointer_t<HWND>, decltype(&DestroyWindow)> window(
+        CreateWindowExW(0, L"STATIC", L"Cacao D3D11", WS_POPUP, 0, 0, 96, 64,
+                        nullptr, nullptr, module, nullptr), DestroyWindow);
+    Check(window != nullptr, "Could not create the hidden test window");
+    EasyConfig config;
+    config.windowHandle = {window.get(), module};
+    config.backend = BackendType::DirectX11;
+    config.width = 96;
+    config.height = 64;
+    auto context = EasyContext::Create(config);
+    for (uint32_t i = 0; i <= context->framesInFlight; ++i)
+    {
+        auto frame = context->BeginFrame();
+        context->ClearAndBeginRendering(frame);
+        context->EndRendering(frame);
+        context->EndFrame(frame);
+    }
+    context->graphicsQueue->WaitIdle();
     return 0;
 }
 #endif

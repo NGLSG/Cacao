@@ -1,22 +1,9 @@
 #ifndef CACAO_EASY_H
 #define CACAO_EASY_H
 
-#include "Instance.h"
-#include "Device.h"
-#include "Swapchain.h"
-#include "Pipeline.h"
-#include "ShaderCompiler.h"
-#include "Synchronization.h"
-#include "Builders.h"
-#include "Texture.h"
-#include "Buffer.h"
-#include "DescriptorSet.h"
-#include "DescriptorPool.h"
-#include "DescriptorSetLayout.h"
-#include "PipelineLayout.h"
-#include "Queue.h"
-#include "CommandBufferEncoder.h"
-#include "Adapter.h"
+#include <cstring>
+#include <stdexcept>
+#include "Cacao.hpp"
 
 namespace Cacao
 {
@@ -35,7 +22,7 @@ namespace Cacao
      * @brief 聚合实例、设备和交换链的简易渲染上下文。
      * @brief A convenience rendering context that owns the instance, device, and swapchain setup.
      */
-    class CACAO_API EasyContext
+    class EasyContext
     {
     public:
         Ref<Instance> instance;
@@ -85,7 +72,8 @@ namespace Cacao
                 .Build();
             ctx->swapchain = ctx->device->CreateSwapchain(scInfo);
 
-            ctx->framesInFlight = std::max(1u, ctx->swapchain->GetImageCount() - 1);
+            const auto count = ctx->swapchain->GetImageCount();
+            ctx->framesInFlight = count > 1 ? count - 1 : 1;
             ctx->sync = ctx->device->CreateSynchronization(ctx->framesInFlight);
             ctx->graphicsQueue = ctx->device->GetQueue(QueueType::Graphics, 0);
 
@@ -101,8 +89,10 @@ namespace Cacao
         Ref<CommandBufferEncoder> BeginFrame()
         {
             sync->WaitForFrame(frameIndex);
-            int idx;
-            swapchain->AcquireNextImage(sync, frameIndex, idx);
+            int idx = -1;
+            const auto status = swapchain->AcquireNextImage(sync, frameIndex, idx);
+            if ((status != Result::Success && status != Result::Suboptimal) || idx < 0)
+                throw std::runtime_error("Cannot acquire swapchain image");
             imageIndex = static_cast<uint32_t>(idx);
             sync->ResetFrameFence(frameIndex);
 
@@ -119,7 +109,9 @@ namespace Cacao
         {
             cmd->End();
             graphicsQueue->Submit(cmd, sync, frameIndex);
-            swapchain->Present(graphicsQueue, sync, frameIndex);
+            const auto status = swapchain->Present(graphicsQueue, sync, frameIndex);
+            if (status != Result::Success && status != Result::Suboptimal)
+                throw std::runtime_error("Cannot present swapchain image");
             frameIndex = (frameIndex + 1) % framesInFlight;
         }
 
@@ -151,7 +143,7 @@ namespace Cacao
             if (data)
             {
                 void* mapped = buf->Map();
-                memcpy(mapped, data, size);
+                std::memcpy(mapped, data, size);
                 buf->Unmap();
             }
             return buf;
@@ -172,7 +164,7 @@ namespace Cacao
             if (data)
             {
                 void* mapped = buf->Map();
-                memcpy(mapped, data, size);
+                std::memcpy(mapped, data, size);
                 buf->Unmap();
             }
             return buf;
@@ -193,7 +185,7 @@ namespace Cacao
             if (data)
             {
                 void* mapped = buf->Map();
-                memcpy(mapped, data, size);
+                std::memcpy(mapped, data, size);
                 buf->Unmap();
             }
             return buf;
@@ -295,7 +287,5 @@ namespace Cacao
         }
     };
 }
-
-#endif
 
 #endif
