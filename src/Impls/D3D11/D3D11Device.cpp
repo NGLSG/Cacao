@@ -12,6 +12,31 @@
 
 namespace Cacao
 {
+    void D3D11Queue::Submit(const Ref<CommandBufferEncoder>& cmd,
+                            const Ref<Synchronization>& sync, uint32_t frameIndex)
+    {
+        Submit(std::span(&cmd, 1), sync, frameIndex);
+    }
+
+    void D3D11Queue::Submit(std::span<const Ref<CommandBufferEncoder>>,
+                            const Ref<Synchronization>& sync, uint32_t frameIndex)
+    {
+        // Commands have already run on the immediate context. Mark the end of the batch once.
+        if (!sync)
+            return;
+        auto event = std::dynamic_pointer_cast<D3D11Synchronization>(sync);
+        if (!event || event->m_device != m_device)
+            throw std::invalid_argument("D3D11Queue::Submit: synchronization belongs to another device");
+        event->SignalFrame(frameIndex);
+    }
+
+    void D3D11Queue::WaitIdle()
+    {
+        D3D11Synchronization idle(m_device, 1);
+        idle.SignalFrame(0);
+        idle.WaitForFrame(0);
+    }
+
     D3D11Device::D3D11Device(Ref<D3D11Adapter> adapter)
         : m_adapter(std::move(adapter))
     {
@@ -64,9 +89,11 @@ namespace Cacao
     Ref<Queue> D3D11Device::GetQueue(QueueType type, uint32_t index)
     {
         std::lock_guard lock(m_queueMutex);
-        if (!m_pseudoQueue)
-            m_pseudoQueue = CreateRef<D3D11Queue>(std::static_pointer_cast<D3D11Device>(shared_from_this()));
-        return m_pseudoQueue;
+        if (auto queue = m_pseudoQueue.lock())
+            return queue;
+        auto queue = CreateRef<D3D11Queue>(std::static_pointer_cast<D3D11Device>(shared_from_this()));
+        m_pseudoQueue = queue;
+        return queue;
     }
 
     Ref<Swapchain> D3D11Device::CreateSwapchain(const SwapchainCreateInfo& createInfo)

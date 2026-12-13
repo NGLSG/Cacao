@@ -9,6 +9,7 @@ namespace Cacao
 
     class CACAO_API D3D11Synchronization : public Synchronization
     {
+        friend class D3D11Queue;
     private:
         uint32_t m_maxFramesInFlight;
         std::vector<ComPtr<ID3D11Query>> m_eventQueries;

@@ -266,4 +266,12 @@ add_custom_command(TARGET ConformanceTest POST_BUILD
     "${CMAKE_CURRENT_SOURCE_DIR}/sprite.slang"
     "$<TARGET_FILE_DIR:ConformanceTest>/sprite.slang")
 add_test(NAME ConformanceTest COMMAND ConformanceTest)
+
+add_executable(ResourceRegressionTest tests/resource_regressions.cpp)
+target_link_libraries(ResourceRegressionTest PRIVATE Cacao)
+add_test(NAME Resources.Reflection COMMAND ResourceRegressionTest)
+if(CACAO_BACKEND_D3D11)
+    add_test(NAME Resources.D3D11 COMMAND ResourceRegressionTest d3d11)
+    set_tests_properties(Resources.D3D11 PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
+endif()
 endif()

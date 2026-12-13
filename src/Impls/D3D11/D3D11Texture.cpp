@@ -78,11 +78,11 @@ namespace Cacao
         m_mipLevels = desc.MipLevels;
         m_arrayLayers = desc.ArraySize;
         m_currentState = ResourceState::Present;
+        // Imported textures (in particular DXGI backbuffers) only allow the views in BindFlags.
         if (desc.BindFlags & D3D11_BIND_RENDER_TARGET) m_usage = m_usage | TextureUsageFlags::ColorAttachment;
         if (desc.BindFlags & D3D11_BIND_SHADER_RESOURCE) m_usage = m_usage | TextureUsageFlags::Sampled;
         if (desc.BindFlags & D3D11_BIND_DEPTH_STENCIL) m_usage = m_usage | TextureUsageFlags::DepthStencilAttachment;
-        if (m_usage == TextureUsageFlags{})
-            m_usage = TextureUsageFlags::ColorAttachment;
+        if (desc.BindFlags & D3D11_BIND_UNORDERED_ACCESS) m_usage = m_usage | TextureUsageFlags::Storage;
         CreateViews();
     }
 

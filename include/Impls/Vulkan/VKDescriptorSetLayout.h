@@ -13,6 +13,9 @@ namespace Cacao
         std::vector<std::vector<vk::Sampler>> m_samplerStorage;
     public:
         VKDescriptorSetLayout(const Ref<Device>& device, const DescriptorSetLayoutCreateInfo& info);
+        ~VKDescriptorSetLayout() override;
+        VKDescriptorSetLayout(const VKDescriptorSetLayout&) = delete;
+        VKDescriptorSetLayout& operator=(const VKDescriptorSetLayout&) = delete;
         static Ref<VKDescriptorSetLayout> Create(const Ref<Device>& device,
                                                  const DescriptorSetLayoutCreateInfo& info);
         vk::DescriptorSetLayout& GetHandle()

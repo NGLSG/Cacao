@@ -62,7 +62,7 @@ namespace Cacao
         Format m_format = Format::RGBA8_UNORM;
         TextureType m_type = TextureType::Texture2D;
         SampleCount m_sampleCount = SampleCount::Count1;
-        TextureUsageFlags m_usage = TextureUsageFlags::Sampled;
+        TextureUsageFlags m_usage{};
         ResourceState m_currentState = ResourceState::Undefined;
     };
 }

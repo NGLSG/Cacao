@@ -18,11 +18,11 @@ namespace Cacao
         QueueType GetType() const override { return QueueType::Graphics; }
         uint32_t GetIndex() const override { return 0; }
         void Submit(const Ref<CommandBufferEncoder>& cmd, const Ref<Synchronization>& sync,
-                   uint32_t frameIndex) override {}
+                   uint32_t frameIndex) override;
         void Submit(std::span<const Ref<CommandBufferEncoder>> cmds, const Ref<Synchronization>& sync,
-                   uint32_t frameIndex) override {}
+                   uint32_t frameIndex) override;
         void Submit(const Ref<CommandBufferEncoder>& cmd) override {}
-        void WaitIdle() override {}
+        void WaitIdle() override;
     private:
         Ref<D3D11Device> m_device;
     };
@@ -63,7 +63,7 @@ namespace Cacao
         ComPtr<ID3D11Device5> m_device;
         ComPtr<ID3D11DeviceContext4> m_immediateContext;
         D3D_FEATURE_LEVEL m_featureLevel = D3D_FEATURE_LEVEL_11_0;
-        Ref<D3D11Queue> m_pseudoQueue;
+        Weak<D3D11Queue> m_pseudoQueue;
         std::mutex m_queueMutex;
     };
 }
