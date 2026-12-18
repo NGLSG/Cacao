@@ -83,7 +83,7 @@ jobs:
             -DCACAO_BACKEND_WEBGPU=OFF
 
       - name: Build Android arm64
-        run: cmake --build build-android --target Cacao -j "$(nproc)"
+        run: cmake --build build-android --target Cacao slang-glslang -j "$(nproc)"
 
       - name: Package Android arm64
         env:
@@ -96,6 +96,7 @@ jobs:
           cp build-android/Release/include/slang*.h "$STAGE/include/"
           cp LICENSE README.md "$STAGE/"
           cp build-android/libCacao.so build-android/Release/lib/libslang-compiler.so "$STAGE/lib/arm64-v8a/"
+          cp build-android/Release/lib/libslang-glslang-*.so "$STAGE/lib/arm64-v8a/"
           CXX="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++"
           "$CXX" -std=c++20 -I"$STAGE/include" tests/resource_regressions.cpp \
             -L"$STAGE/lib/arm64-v8a" -lCacao -lslang-compiler -o build-android/sdk-check
@@ -122,7 +123,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build \
-            libvulkan-dev \
+            libvulkan-dev mesa-vulkan-drivers \
             libgl-dev libglx-dev mesa-common-dev \
             libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
 
@@ -144,7 +145,7 @@ jobs:
             -DCACAO_BACKEND_WEBGPU=OFF
 
       - name: Build
-        run: cmake --build build --target Cacao -j "$(nproc)"
+        run: cmake --build build --target Cacao slang-glslang -j "$(nproc)"
 
       - name: Package Linux x64
         run: |
@@ -155,6 +156,8 @@ jobs:
           cp build/Release/include/slang*.h "$STAGE/include/"
           cp LICENSE README.md "$STAGE/"
           cp build/libCacao.so "$STAGE/lib/"
+          # Slang loads its versioned SPIR-V optimizer plugin at runtime.
+          cp build/Release/lib/libslang-glslang-*.so "$STAGE/lib/"
           SLANG_SO="$(readlink -e build/Release/lib/libslang-compiler.so)"
           cp -a "$SLANG_SO" "$STAGE/lib/"
           SLANG_BASE="$(basename "$SLANG_SO")"
@@ -169,7 +172,7 @@ jobs:
 
           Contents:
             include/  public headers
-            lib/      libCacao.so and libslang-compiler.so*
+            lib/      libCacao.so, libslang-compiler.so* and libslang-glslang-*.so
 
           When including the headers, compile with -DUSE_XLIB=1 so that
           Cacao::NativeWindowHandle matches the ABI of this build.
@@ -177,6 +180,23 @@ jobs:
           sure lib/ is in LD_LIBRARY_PATH (or an rpath) at runtime.
           EOF
           tar -czf dist/Cacao-linux-x64.tar.gz -C dist Cacao-linux-x64
+
+      - name: Test unpacked Linux SDK with software Vulkan
+        run: |
+          set -euo pipefail
+          CHECK="$(mktemp -d)"
+          tar -xzf dist/Cacao-linux-x64.tar.gz -C "$CHECK"
+          SDK="$CHECK/Cacao-linux-x64"
+          c++ -std=c++20 -DUSE_XLIB=1 -I"$SDK/include" tests/conformance_test.cpp \
+            -L"$SDK/lib" -lCacao -lslang-compiler -o "$CHECK/conformance"
+          cp sprite.slang "$CHECK/"
+          cd "$CHECK"
+          icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          test -f "${icds[0]}"
+          VK_DRIVER_FILES="${icds[0]}" LD_LIBRARY_PATH="$SDK/lib" ./conformance 2>&1 | tee results.log
+          # Slang can emit code despite a missing optimizer. Exercise a cold shader compile.
+          grep -q 'PASS: Shader Compilation' results.log
+          if grep -qF 'error[E' results.log; then exit 1; fi
 
       - uses: actions/upload-artifact@v4
         with:
@@ -226,7 +246,7 @@ jobs:
           -DCACAO_BACKEND_WEBGPU=ON
 
       - name: Build
-        run: cmake --build build --target Cacao
+        run: cmake --build build --target Cacao slang-glslang
 
       - name: Package Windows x64
         shell: pwsh
@@ -247,6 +267,7 @@ jobs:
           }
           Copy-Item $cacaoLib.FullName "$stage/lib/"
           Copy-Item $slangDll.FullName "$stage/bin/"
+          Copy-Item 'build/Release/bin/slang-glslang.dll' "$stage/bin/"
           Copy-Item $dawnDll.FullName "$stage/bin/"
           Compress-Archive -Path $stage -DestinationPath 'dist/Cacao-windows-x64.zip' -Force
 
