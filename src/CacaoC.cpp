@@ -153,13 +153,13 @@ namespace
         out.metalLayer = window.metal_layer;
 #elif defined(__linux__) && !defined(__ANDROID__)
 #if defined(USE_WAYLAND)
-        out.wlDisplay = window.wayland_display;
-        out.wlSurface = window.wayland_surface;
+        out.wlDisplay = static_cast<wl_display*>(window.wayland_display);
+        out.wlSurface = static_cast<wl_surface*>(window.wayland_surface);
 #elif defined(USE_XCB)
-        out.xcbConnection = window.xcb_connection;
+        out.xcbConnection = static_cast<xcb_connection_t*>(window.xcb_connection);
         out.xcbWindow = window.xcb_window;
 #elif defined(USE_XLIB)
-        out.x11Display = window.x11_display;
+        out.x11Display = static_cast<Display*>(window.x11_display);
         out.x11Window = window.x11_window;
 #endif
 #elif defined(__ANDROID__)

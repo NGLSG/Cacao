@@ -67,7 +67,7 @@ namespace Cacao
     struct GPUProfilerCreateInfo
     {
         uint32_t MaxScopes = 256;
-        Ref<Device> Device;
+        Ref<Cacao::Device> Device;
     };
     /**
      * @brief 创建基于时间戳查询的 GPU 分析器。

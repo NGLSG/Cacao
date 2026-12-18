@@ -6,15 +6,13 @@
 #include <xcb/xcb.h>
 #elif defined(USE_XLIB)
 #include <X11/Xlib.h>
-#ifdef None
+// Xlib macros collide with Cacao enums and Slang reflection types.
+#undef Always
+#undef Bool
+#undef Success
 #undef None
-#endif
-#ifdef True
 #undef True
-#endif
-#ifdef False
 #undef False
-#endif
 #endif
 namespace Cacao
 {

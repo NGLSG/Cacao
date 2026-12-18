@@ -15,7 +15,7 @@ namespace Cacao
     struct BufferWriteInfo
     {
         uint32_t Binding = 0;
-        Ref<Buffer> Buffer = nullptr;
+        Ref<Cacao::Buffer> Buffer = nullptr;
         uint64_t Offset = 0;
         uint64_t Stride = 0;
         uint64_t Size = UINT64_MAX;
@@ -29,14 +29,14 @@ namespace Cacao
         Ref<CacaoTextureView> TextureView = nullptr;
         ResourceState Layout = ResourceState::ShaderRead;
         DescriptorType Type;
-        Ref<Sampler> Sampler = nullptr;
+        Ref<Cacao::Sampler> Sampler = nullptr;
         uint32_t ArrayElement = 0;
     };
 
     struct SamplerWriteInfo
     {
         uint32_t Binding = 0;
-        Ref<Sampler> Sampler = nullptr;
+        Ref<Cacao::Sampler> Sampler = nullptr;
         uint32_t ArrayElement = 0;
     };
 

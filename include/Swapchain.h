@@ -37,12 +37,12 @@ namespace Cacao
     struct SwapchainCreateInfo
     {
         Extent2D Extent;
-        Format Format = Format::BGRA8_UNORM;
-        ColorSpace ColorSpace = ColorSpace::SRGB_NONLINEAR;
-        PresentMode PresentMode = PresentMode::Mailbox;
+        Cacao::Format Format = Format::BGRA8_UNORM;
+        Cacao::ColorSpace ColorSpace = ColorSpace::SRGB_NONLINEAR;
+        Cacao::PresentMode PresentMode = PresentMode::Mailbox;
         uint32_t MinImageCount = 3;
         SurfaceTransform PreTransform;
-        CompositeAlpha CompositeAlpha = CompositeAlpha::Opaque;
+        Cacao::CompositeAlpha CompositeAlpha = CompositeAlpha::Opaque;
         SwapchainUsageFlags Usage = SwapchainUsageFlags::ColorAttachment;
         bool Clipped = true;
         Ref<Surface> CompatibleSurface = nullptr;

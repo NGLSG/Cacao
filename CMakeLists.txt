@@ -6,6 +6,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 include(cmake/CPM.cmake)
 
 if(ANDROID)
+    # No C++ modules are used. A host clang-scan-deps cannot read the NDK's PCH.
+    set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
     set(SLANG_ENABLE_SLANG_RHI OFF CACHE BOOL "" FORCE)
     set(SLANG_ENABLE_GFX OFF CACHE BOOL "" FORCE)
     set(SLANG_ENABLE_SLANGD OFF CACHE BOOL "" FORCE)
@@ -147,6 +149,7 @@ endif()
 
 if(CACAO_BACKEND_OPENGL)
     add_library(glad STATIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/glad/src/glad.c)
+    set_target_properties(glad PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_include_directories(glad PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/glad/include)
     target_compile_definitions(Cacao PUBLIC CACAO_BACKEND_OPENGL=1 CACAO_GL=1)
     target_link_libraries(Cacao PUBLIC glad)

@@ -179,10 +179,10 @@ namespace Cacao
 
     struct RenderingAttachmentInfo
     {
-        Ref<Texture> Texture;
+        Ref<Cacao::Texture> Texture;
         AttachmentLoadOp LoadOp = AttachmentLoadOp::Clear;
         AttachmentStoreOp StoreOp = AttachmentStoreOp::Store;
-        ClearValue ClearValue = {0.0f, 0.0f, 0.0f, 1.0f};
+        Cacao::ClearValue ClearValue = {0.0f, 0.0f, 0.0f, 1.0f};
         ClearDepthStencilValue ClearDepthStencil = {1.0f, 0};
     };
 

@@ -66,13 +66,18 @@ jobs:
           GENERATORS_BIN="$(find build-host -type f -name slang-bootstrap -print -quit)"
           test -n "$GENERATORS_BIN"
           GENERATORS_DIR="$(cd "$(dirname "$GENERATORS_BIN")" && pwd)"
+          # The NDK provides the loader. Expose only Vulkan headers from the host,
+          # never the host's libc / C++ headers in the Android include path.
+          VULKAN_HEADERS="$RUNNER_TEMP/vulkan-headers"
+          mkdir -p "$VULKAN_HEADERS/include"
+          cp -a /usr/include/{vulkan,vk_video} "$VULKAN_HEADERS/include/"
           cmake -S . -B build-android -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-29 \
             -DCMAKE_BUILD_TYPE=Release \
             -DSLANG_GENERATORS_PATH="$GENERATORS_DIR" \
-            -DVULKAN_HEADERS_ROOT=/usr \
+            -DVULKAN_HEADERS_ROOT="$VULKAN_HEADERS" \
             -DCACAO_BACKEND_VULKAN=ON \
             -DCACAO_BACKEND_OPENGLES=ON \
             -DCACAO_BACKEND_WEBGPU=OFF
@@ -81,20 +86,19 @@ jobs:
         run: cmake --build build-android --target Cacao -j "$(nproc)"
 
       - name: Package Android arm64
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
         run: |
           set -euo pipefail
           STAGE="dist/Cacao-android-arm64"
           mkdir -p "$STAGE/lib/arm64-v8a" "$STAGE/include"
           cp -a include/. "$STAGE/include/"
+          cp build-android/Release/include/slang*.h "$STAGE/include/"
           cp LICENSE README.md "$STAGE/"
-          cp build-android/libCacao.so "$STAGE/lib/arm64-v8a/"
-          SLANG_SO="$(find build-android -type f -name 'libslang-compiler.so*' ! -name '*.dwarf' -print -quit)"
-          test -n "$SLANG_SO"
-          SLANG_BASE="$(basename "$SLANG_SO")"
-          cp "$SLANG_SO" "$STAGE/lib/arm64-v8a/$SLANG_BASE"
-          if [ "$SLANG_BASE" != "libslang-compiler.so" ]; then
-            ln -sf "$SLANG_BASE" "$STAGE/lib/arm64-v8a/libslang-compiler.so"
-          fi
+          cp build-android/libCacao.so build-android/Release/lib/libslang-compiler.so "$STAGE/lib/arm64-v8a/"
+          CXX="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++"
+          "$CXX" -std=c++20 -I"$STAGE/include" tests/resource_regressions.cpp \
+            -L"$STAGE/lib/arm64-v8a" -lCacao -lslang-compiler -o build-android/sdk-check
           tar -czf dist/Cacao-android-arm64.tar.gz -C dist Cacao-android-arm64
 
       - uses: actions/upload-artifact@v4
@@ -135,6 +139,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DCACAO_BACKEND_VULKAN=ON \
             -DCACAO_BACKEND_OPENGL=ON \
+            -DCACAO_LINUX_WINDOW_SYSTEM=XLIB \
             -DCACAO_BACKEND_OPENGLES=OFF \
             -DCACAO_BACKEND_WEBGPU=OFF
 
@@ -147,15 +152,18 @@ jobs:
           STAGE="dist/Cacao-linux-x64"
           mkdir -p "$STAGE/lib" "$STAGE/include"
           cp -a include/. "$STAGE/include/"
+          cp build/Release/include/slang*.h "$STAGE/include/"
           cp LICENSE README.md "$STAGE/"
           cp build/libCacao.so "$STAGE/lib/"
-          SLANG_SO="$(find build -type f -name 'libslang-compiler.so*' ! -name '*.dwarf' -print -quit)"
-          test -n "$SLANG_SO"
+          SLANG_SO="$(readlink -e build/Release/lib/libslang-compiler.so)"
           cp -a "$SLANG_SO" "$STAGE/lib/"
           SLANG_BASE="$(basename "$SLANG_SO")"
           if [ "$SLANG_BASE" != "libslang-compiler.so" ]; then
             ln -sf "$SLANG_BASE" "$STAGE/lib/libslang-compiler.so"
           fi
+          c++ -std=c++20 -DUSE_XLIB=1 -I"$STAGE/include" tests/resource_regressions.cpp \
+            -L"$STAGE/lib" -lCacao -lslang-compiler -o build/sdk-check
+          LD_LIBRARY_PATH="$STAGE/lib" ./build/sdk-check
           cat > "$STAGE/PREBUILT.txt" <<'EOF'
           Cacao prebuilt for Linux x64
 
@@ -228,6 +236,7 @@ jobs:
           Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path "$stage/include", "$stage/lib", "$stage/bin" | Out-Null
           Copy-Item -Recurse -Force 'include/*' "$stage/include/"
+          Copy-Item 'build/Release/include/slang*.h' "$stage/include/"
           Copy-Item 'LICENSE', 'README.md' $stage
           Copy-Item 'build/Cacao.dll' "$stage/bin/"
           $cacaoLib = Get-ChildItem 'build' -Recurse -Filter 'Cacao.lib' | Select-Object -First 1

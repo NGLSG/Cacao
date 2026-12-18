@@ -26,7 +26,7 @@ namespace Cacao
     {
         uint32_t Location = 0;
         uint32_t Binding = 0;
-        Format Format = Format::RGBA32_FLOAT;
+        Cacao::Format Format = Format::RGBA32_FLOAT;
         uint32_t Offset = 0;
         std::string SemanticName = "TEXCOORD";
         uint32_t SemanticIndex = UINT32_MAX;
@@ -57,9 +57,9 @@ namespace Cacao
     {
         bool DepthClampEnable = false;
         bool RasterizerDiscardEnable = false;
-        PolygonMode PolygonMode = PolygonMode::Fill;
-        CullMode CullMode = CullMode::Back;
-        FrontFace FrontFace = FrontFace::CounterClockwise;
+        Cacao::PolygonMode PolygonMode = PolygonMode::Fill;
+        Cacao::CullMode CullMode = CullMode::Back;
+        Cacao::FrontFace FrontFace = FrontFace::CounterClockwise;
         bool DepthBiasEnable = false;
         float DepthBiasConstantFactor = 0.0f;
         float DepthBiasClamp = 0.0f;
@@ -92,7 +92,7 @@ namespace Cacao
         StencilOp FailOp = StencilOp::Keep;
         StencilOp PassOp = StencilOp::Keep;
         StencilOp DepthFailOp = StencilOp::Keep;
-        CompareOp CompareOp = CompareOp::Always;
+        Cacao::CompareOp CompareOp = CompareOp::Always;
         uint32_t CompareMask = 0xFF;
         uint32_t WriteMask = 0xFF;
         uint32_t Reference = 0;
@@ -122,7 +122,7 @@ namespace Cacao
     struct ColorBlendState
     {
         bool LogicOpEnable = false;
-        LogicOp LogicOp = LogicOp::Copy;
+        Cacao::LogicOp LogicOp = LogicOp::Copy;
         std::vector<ColorBlendAttachmentState> Attachments;
         float BlendConstants[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     };

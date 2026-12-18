@@ -18,16 +18,6 @@
 #include <xcb/xcb.h>
 #elif defined(USE_XLIB)
 #define VK_USE_PLATFORM_XLIB_KHR
-#include <X11/Xlib.h>
-#ifdef None
-#undef None
-#endif
-#ifdef True
-#undef True
-#endif
-#ifdef False
-#undef False
-#endif
 #else
 #error "Linux platform defined but no backend (USE_WAYLAND, USE_XCB, USE_XLIB) selected."
 #endif

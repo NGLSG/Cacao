@@ -106,7 +106,7 @@ namespace Cacao
     };
     struct BufferBarrier
     {
-        Ref<Buffer> Buffer;
+        Ref<Cacao::Buffer> Buffer;
         ResourceState OldState;
         ResourceState NewState;
         uint64_t Offset = 0;
@@ -116,7 +116,7 @@ namespace Cacao
     };
     struct TextureBarrier
     {
-        Ref<Texture> Texture;
+        Ref<Cacao::Texture> Texture;
         ResourceState OldState;
         ResourceState NewState;
         ImageSubresourceRange SubresourceRange = ImageSubresourceRange::All();

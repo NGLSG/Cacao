@@ -44,8 +44,8 @@ namespace Cacao
         bool AnisotropyEnable = true;
         float MaxAnisotropy = 16.0f;
         bool CompareEnable = false;
-        CompareOp CompareOp = CompareOp::LessOrEqual;
-        BorderColor BorderColor = BorderColor::FloatOpaqueBlack;
+        Cacao::CompareOp CompareOp = CompareOp::LessOrEqual;
+        Cacao::BorderColor BorderColor = BorderColor::FloatOpaqueBlack;
         bool UnnormalizedCoordinates = false;
         std::string Name;
     };

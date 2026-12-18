@@ -56,10 +56,10 @@ namespace Cacao
         uint32_t Depth = 1;
         uint32_t ArrayLayers = 1;
         uint32_t MipLevels = 1;
-        Format Format = Format::RGBA8_UNORM;
+        Cacao::Format Format = Format::RGBA8_UNORM;
         TextureUsageFlags Usage = TextureUsageFlags::Sampled | TextureUsageFlags::TransferDst;
         ResourceState InitialState = ResourceState::Undefined;
-        SampleCount SampleCount = SampleCount::Count1;
+        Cacao::SampleCount SampleCount = SampleCount::Count1;
         std::string Name;
         void* InitialData = nullptr;
     };
