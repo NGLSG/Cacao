@@ -208,8 +208,6 @@ jobs:
           restore-keys: cpm-src-${{ runner.os }}-
 
       - name: Configure
-        env:
-          VULKAN_SDK: ${{ steps.vulkan.outputs.VULKAN_SDK }}
         run: >
           cmake -S . -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Release

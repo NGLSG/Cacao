@@ -37,8 +37,6 @@ jobs:
           restore-keys: cpm-win-full-
 
       - name: Configure
-        env:
-          VULKAN_SDK: ${{ steps.vulkan.outputs.VULKAN_SDK }}
         run: >
           cmake -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Release
