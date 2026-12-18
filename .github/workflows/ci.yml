@@ -23,10 +23,11 @@ jobs:
         run: choco install ninja -y
 
       - name: Install Vulkan SDK
-        uses: humbletim/install-vulkan-sdk@v1.2
+        id: vulkan
+        uses: jakoch/install-vulkan-sdk-action@v1
         with:
-          version: latest
           cache: true
+          github_token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Cache CPM packages
         uses: actions/cache@v4
@@ -36,6 +37,8 @@ jobs:
           restore-keys: cpm-win-full-
 
       - name: Configure
+        env:
+          VULKAN_SDK: ${{ steps.vulkan.outputs.VULKAN_SDK }}
         run: >
           cmake -B build -G Ninja
           -DCMAKE_BUILD_TYPE=Release
