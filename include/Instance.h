@@ -1,5 +1,21 @@
 #ifndef CACAO_CACAOINSTANCE_H
 #define CACAO_CACAOINSTANCE_H
+#if defined(USE_WAYLAND)
+#include <wayland-client.h>
+#elif defined(USE_XCB)
+#include <xcb/xcb.h>
+#elif defined(USE_XLIB)
+#include <X11/Xlib.h>
+#ifdef None
+#undef None
+#endif
+#ifdef True
+#undef True
+#endif
+#ifdef False
+#undef False
+#endif
+#endif
 namespace Cacao
 {
     class ShaderCompiler;
