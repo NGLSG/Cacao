@@ -128,6 +128,7 @@ jobs:
           -DCACAO_BACKEND_D3D12=OFF
           -DCACAO_BACKEND_D3D11=OFF
           -DCACAO_BACKEND_OPENGL=ON
+          -DCACAO_BACKEND_WEBGPU=OFF
 
       - name: Build
         run: cmake --build build --config Release

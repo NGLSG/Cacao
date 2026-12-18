@@ -1,0 +1,274 @@
+name: Prebuilt Release
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache
+
+jobs:
+  android-arm64:
+    name: Android arm64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup CMake
+        uses: lukka/get-cmake@latest
+        with:
+          cmakeVersion: "~4.0"
+
+      - name: Setup Android NDK r30
+        id: setup-ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r30
+          add-to-path: false
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libvulkan-dev \
+            libgl-dev libglx-dev mesa-common-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+
+      - name: Cache CPM sources
+        uses: actions/cache@v4
+        with:
+          path: .cpm-cache
+          key: cpm-src-${{ runner.os }}-android-${{ hashFiles('CMakeLists.txt', 'cmake/CPM.cmake') }}
+          restore-keys: cpm-src-${{ runner.os }}-android-
+
+      # Slang is pulled by CPM from CMakeLists.txt. Cross-compiling for Android
+      # needs host-built Slang generators, so build the all-generators target natively first.
+      - name: Configure host build
+        run: |
+          cmake -S . -B build-host -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCACAO_BACKEND_VULKAN=OFF \
+            -DCACAO_BACKEND_OPENGL=OFF \
+            -DCACAO_BACKEND_OPENGLES=OFF \
+            -DCACAO_BACKEND_WEBGPU=OFF
+
+      - name: Build host Slang generators
+        run: cmake --build build-host --target all-generators -j "$(nproc)"
+
+      - name: Configure Android arm64
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          GENERATORS_BIN="$(find build-host -type f -name slang-bootstrap -print -quit)"
+          test -n "$GENERATORS_BIN"
+          GENERATORS_DIR="$(cd "$(dirname "$GENERATORS_BIN")" && pwd)"
+          cmake -S . -B build-android -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-29 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSLANG_GENERATORS_PATH="$GENERATORS_DIR" \
+            -DVULKAN_HEADERS_ROOT=/usr \
+            -DCACAO_BACKEND_VULKAN=ON \
+            -DCACAO_BACKEND_OPENGLES=ON \
+            -DCACAO_BACKEND_WEBGPU=OFF
+
+      - name: Build Android arm64
+        run: cmake --build build-android --target Cacao -j "$(nproc)"
+
+      - name: Package Android arm64
+        run: |
+          set -euo pipefail
+          STAGE="dist/Cacao-android-arm64"
+          mkdir -p "$STAGE/lib/arm64-v8a" "$STAGE/include"
+          cp -a include/. "$STAGE/include/"
+          cp LICENSE README.md "$STAGE/"
+          cp build-android/libCacao.so "$STAGE/lib/arm64-v8a/"
+          SLANG_SO="$(find build-android -type f -name 'libslang-compiler.so*' ! -name '*.dwarf' -print -quit)"
+          test -n "$SLANG_SO"
+          SLANG_BASE="$(basename "$SLANG_SO")"
+          cp "$SLANG_SO" "$STAGE/lib/arm64-v8a/$SLANG_BASE"
+          if [ "$SLANG_BASE" != "libslang-compiler.so" ]; then
+            ln -sf "$SLANG_BASE" "$STAGE/lib/arm64-v8a/libslang-compiler.so"
+          fi
+          tar -czf dist/Cacao-android-arm64.tar.gz -C dist Cacao-android-arm64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cacao-android-arm64
+          path: dist/Cacao-android-arm64.tar.gz
+          if-no-files-found: error
+
+  linux-x64:
+    name: Linux x64
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup CMake
+        uses: lukka/get-cmake@latest
+        with:
+          cmakeVersion: "~4.0"
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build \
+            libvulkan-dev \
+            libgl-dev libglx-dev mesa-common-dev \
+            libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev
+
+      - name: Cache CPM sources
+        uses: actions/cache@v4
+        with:
+          path: .cpm-cache
+          key: cpm-src-${{ runner.os }}-linux-${{ hashFiles('CMakeLists.txt', 'cmake/CPM.cmake') }}
+          restore-keys: cpm-src-${{ runner.os }}-linux-
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCACAO_BACKEND_VULKAN=ON \
+            -DCACAO_BACKEND_OPENGL=ON \
+            -DCACAO_BACKEND_OPENGLES=OFF \
+            -DCACAO_BACKEND_WEBGPU=OFF
+
+      - name: Build
+        run: cmake --build build --target Cacao -j "$(nproc)"
+
+      - name: Package Linux x64
+        run: |
+          set -euo pipefail
+          STAGE="dist/Cacao-linux-x64"
+          mkdir -p "$STAGE/lib" "$STAGE/include"
+          cp -a include/. "$STAGE/include/"
+          cp LICENSE README.md "$STAGE/"
+          cp build/libCacao.so "$STAGE/lib/"
+          SLANG_SO="$(find build -type f -name 'libslang-compiler.so*' ! -name '*.dwarf' -print -quit)"
+          test -n "$SLANG_SO"
+          cp -a "$SLANG_SO" "$STAGE/lib/"
+          SLANG_BASE="$(basename "$SLANG_SO")"
+          if [ "$SLANG_BASE" != "libslang-compiler.so" ]; then
+            ln -sf "$SLANG_BASE" "$STAGE/lib/libslang-compiler.so"
+          fi
+          cat > "$STAGE/PREBUILT.txt" <<'EOF'
+          Cacao prebuilt for Linux x64
+
+          Contents:
+            include/  public headers
+            lib/      libCacao.so and libslang-compiler.so*
+
+          When including the headers, compile with -DUSE_XLIB=1 so that
+          Cacao::NativeWindowHandle matches the ABI of this build.
+          Link against lib/libCacao.so and lib/libslang-compiler.so, and make
+          sure lib/ is in LD_LIBRARY_PATH (or an rpath) at runtime.
+          EOF
+          tar -czf dist/Cacao-linux-x64.tar.gz -C dist Cacao-linux-x64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cacao-linux-x64
+          path: dist/Cacao-linux-x64.tar.gz
+          if-no-files-found: error
+
+  windows-x64:
+    name: Windows x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup CMake
+        uses: lukka/get-cmake@latest
+        with:
+          cmakeVersion: "~4.0"
+
+      - name: Setup MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Ninja
+        run: choco install ninja -y
+
+      - name: Install Vulkan SDK
+        uses: humbletim/install-vulkan-sdk@v1.2.1
+        with:
+          version: latest
+          cache: true
+
+      - name: Cache CPM sources
+        uses: actions/cache@v4
+        with:
+          path: .cpm-cache
+          key: cpm-src-${{ runner.os }}-${{ hashFiles('CMakeLists.txt', 'cmake/CPM.cmake') }}
+          restore-keys: cpm-src-${{ runner.os }}-
+
+      - name: Configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DCACAO_BACKEND_VULKAN=ON
+          -DCACAO_BACKEND_D3D12=ON
+          -DCACAO_BACKEND_D3D11=ON
+          -DCACAO_BACKEND_OPENGL=OFF
+          -DCACAO_BACKEND_WEBGPU=ON
+
+      - name: Build
+        run: cmake --build build --target Cacao
+
+      - name: Package Windows x64
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $stage = 'dist/Cacao-windows-x64'
+          Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
+          New-Item -ItemType Directory -Force -Path "$stage/include", "$stage/lib", "$stage/bin" | Out-Null
+          Copy-Item -Recurse -Force 'include/*' "$stage/include/"
+          Copy-Item 'LICENSE', 'README.md' $stage
+          Copy-Item 'build/Cacao.dll' "$stage/bin/"
+          $cacaoLib = Get-ChildItem 'build' -Recurse -Filter 'Cacao.lib' | Select-Object -First 1
+          $slangDll = Get-ChildItem 'build' -Recurse -Filter 'slang-compiler.dll' | Select-Object -First 1
+          $dawnDll = Get-ChildItem 'build' -Recurse -Filter 'dawn.dll' | Select-Object -First 1
+          if (-not $cacaoLib -or -not $slangDll -or -not $dawnDll) {
+            throw 'Missing build outputs (Cacao.lib, slang-compiler.dll or dawn.dll)'
+          }
+          Copy-Item $cacaoLib.FullName "$stage/lib/"
+          Copy-Item $slangDll.FullName "$stage/bin/"
+          Copy-Item $dawnDll.FullName "$stage/bin/"
+          Compress-Archive -Path $stage -DestinationPath 'dist/Cacao-windows-x64.zip' -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cacao-windows-x64
+          path: dist/Cacao-windows-x64.zip
+          if-no-files-found: error
+
+  release:
+    name: Publish Release
+    needs: [android-arm64, linux-x64, windows-x64]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download prebuilt packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Compute release tag
+        id: meta
+        run: echo "tag=prebuilt-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Cacao prebuilt (${{ steps.meta.outputs.tag }})
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: dist/*
