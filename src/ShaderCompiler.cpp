@@ -3,9 +3,156 @@
 #include <fstream>
 #include "Device.h"
 #include "Instance.h"
+#if CACAO_BACKEND_WEBGPU
+#include "Impls/WebGPU/WGPUDescriptorSet.h"
+#include <functional>
+#include <cctype>
+#include <regex>
+#include <set>
+#endif
 
 namespace Cacao
 {
+#if CACAO_BACKEND_WEBGPU
+    // Slang's reflection reports source/varying layout locations. The WGSL
+    // emitter may independently reassign HLSL semantics (e.g. TEXCOORD0 to
+    // location 4 when TEXCOORD1/2/3 occupy 1/2/3). Resolve its actual interface
+    // by reflected variable identity, not declaration index or fixed swaps.
+    static std::vector<WGPUVertexSemantic> ReflectWebGPUVertexInputs(
+        slang::IComponentType* program,const ShaderBlob& blob,const std::string& entryName)
+    {
+        struct Reflected {WGPUVertexSemantic input;std::string name;};
+        std::vector<Reflected> reflected;
+        auto layout=program->getLayout();
+        auto entry=layout?layout->getEntryPointByIndex(0):nullptr;
+        if(!entry)throw std::runtime_error("WebGPU vertex reflection has no entry point");
+        std::function<void(slang::VariableLayoutReflection*,size_t)> walk;
+        walk=[&](slang::VariableLayoutReflection* v,size_t parent){
+            if(!v)return;
+            auto type=v->getTypeLayout();
+            if(!type)return;
+            const char* semanticName=v->getSemanticName();
+            std::string semantic=semanticName?semanticName:"";
+            for(char& c:semantic)c=static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            if(semantic.rfind("SV_",0)==0)return;
+            bool varying=false;for(uint32_t i=0;i<v->getCategoryCount();++i)
+                varying|=v->getCategoryByIndex(i)==slang::ParameterCategory::VaryingInput;
+            const auto offset=v->getOffset(SLANG_PARAMETER_CATEGORY_VARYING_INPUT);
+            if(offset==SLANG_UNKNOWN_SIZE||offset>UINT32_MAX||parent>UINT32_MAX-offset)return;
+            if(type->getFieldCount()){
+                for(uint32_t i=0;i<type->getFieldCount();++i)walk(type->getFieldByIndex(i),parent+offset);
+                return;
+            }
+            if(!varying&&!semanticName)return;
+            const auto count=type->getSize(SLANG_PARAMETER_CATEGORY_VARYING_INPUT);
+            if(count>1)throw std::invalid_argument("WebGPU portable vertex input must use one location per field; split arrays/matrices into explicit vector attributes");
+            const size_t index=v->getSemanticIndex();
+            if(index>UINT32_MAX||!v->getName())return;
+            reflected.push_back({{semantic.empty()?"-":semantic,static_cast<uint32_t>(index),
+                static_cast<uint32_t>(parent+offset),UINT32_MAX},v->getName()});
+        };
+        for(uint32_t i=0;i<entry->getParameterCount();++i)walk(entry->getParameterByIndex(i),0);
+
+        struct NativeInput{std::string name;uint32_t location;};
+        std::vector<NativeInput> actual;
+        std::string code(reinterpret_cast<const char*>(blob.Data.data()),blob.Data.size());
+        auto matching=[&](size_t begin,char open,char close){
+            int depth=0;for(size_t i=begin;i<code.size();++i){
+                if(code[i]==open)++depth;else if(code[i]==close&&!--depth)return i;
+            }throw std::runtime_error("Unbalanced generated WGSL vertex interface");
+        };
+        auto split=[](const std::string& fields){
+            std::vector<std::string> result;size_t start=0;int paren=0,angle=0,square=0;
+            for(size_t i=0;i<fields.size();++i){
+                char c=fields[i];if(c=='(')++paren;else if(c==')')--paren;
+                else if(c=='<')++angle;else if(c=='>')--angle;
+                else if(c=='[')++square;else if(c==']')--square;
+                if(c==','&&!paren&&!angle&&!square){result.push_back(fields.substr(start,i-start));start=i+1;}
+            }
+            result.push_back(fields.substr(start));return result;
+        };
+        const std::regex location(R"(@location\s*\(\s*(\d+)\s*\))");
+        const std::regex parameter(R"((\w+)\s*:\s*(\w+))");
+        auto append=[&](const std::string& field){
+            std::smatch loc,var;
+            if(!std::regex_search(field,loc,location))return;
+            if(!std::regex_search(field,var,parameter))throw std::runtime_error("Invalid generated WGSL location field");
+            actual.push_back({var[1],static_cast<uint32_t>(std::stoul(loc[1]))});
+        };
+        std::smatch function;
+        if(!std::regex_search(code,function,std::regex("@vertex\\s+fn\\s+"+entryName+R"(\s*\()")))
+            throw std::runtime_error("Cannot find generated WGSL vertex entry point "+entryName);
+        size_t begin=function.position()+function.length()-1,end=matching(begin,'(',')');
+        for(const auto& field:split(code.substr(begin+1,end-begin-1))){
+            if(std::regex_search(field,location)){append(field);continue;}
+            if(field.find("@builtin")!=std::string::npos)continue;
+            std::smatch var;if(!std::regex_search(field,var,parameter))continue;
+            std::smatch structure;
+            if(!std::regex_search(code,structure,std::regex("\\bstruct\\s+"+var[2].str()+R"(\s*\{)")))
+                throw std::runtime_error("Cannot resolve generated WGSL vertex input structure "+var[2].str());
+            size_t body=structure.position()+structure.length()-1,close=matching(body,'{','}');
+            for(const auto& member:split(code.substr(body+1,close-body-1)))append(member);
+        }
+        auto sourceMatches=[](const std::string& source,const std::string& native){
+            if(source==native)return true;
+            if(native.size()<=source.size()+1||native.compare(0,source.size(),source)!=0||native[source.size()]!='_')return false;
+            return std::all_of(native.begin()+source.size()+1,native.end(),[](char c){return c>='0'&&c<='9';});
+        };
+        std::set<uint32_t> locations;
+        size_t cursor=0;
+        for(auto& native:actual){
+            if(!locations.insert(native.location).second)throw std::runtime_error("Duplicate native WGSL input location");
+            // Slang's generated input interface retains the reflected field
+            // order, even when a field name needs a unique numeric suffix.
+            auto found=std::find_if(reflected.begin()+cursor,reflected.end(),[&](const auto& r){return sourceMatches(r.name,native.name);});
+            if(found==reflected.end())throw std::runtime_error("Cannot safely associate generated WGSL vertex input "+native.name+" with its Slang reflection");
+            found->input.Location=native.location;cursor=static_cast<size_t>(found-reflected.begin())+1;
+        }
+        std::vector<WGPUVertexSemantic> result;
+        for(auto& r:reflected)result.push_back(std::move(r.input));
+        return result;
+    }
+    static bool LoadWebGPUVertexInputs(const std::filesystem::path& path,std::vector<WGPUVertexSemantic>& inputs)
+    {
+        std::ifstream stream(path);std::string schema;
+        size_t count=0;
+        if(!(stream>>schema>>count)||schema!="cacao-wgpu-vertex-v2"||count>256)return false;
+        for(size_t i=0;i<count;++i){
+            WGPUVertexSemantic input;
+            if(!(stream>>input.Semantic>>input.SemanticIndex>>input.CanonicalLocation>>input.Location))return false;
+            inputs.push_back(std::move(input));
+        }
+        return true;
+    }
+    static void StoreWebGPUVertexInputs(const std::filesystem::path& path,const std::vector<WGPUVertexSemantic>& inputs)
+    {
+        std::ofstream stream(path);
+        stream<<"cacao-wgpu-vertex-v2 "<<inputs.size()<<"\n";
+        for(auto& input:inputs)stream<<input.Semantic<<" "<<input.SemanticIndex<<" "<<input.CanonicalLocation<<" "<<input.Location<<"\n";
+    }
+#endif
+    // Cacao descriptor binding numbers are unique within one set, independent
+    // of HLSL resource class. Use Slang's own options to map register(tN/sN/bN/uN,
+    // spaceM) to binding N, set M on descriptor-based targets, without requiring
+    // backend-specific shader annotations. Explicit vk::binding still overrides.
+    static std::vector<slang::CompilerOptionEntry> PortableBindingOptions(slang::IGlobalSession* global,const char* target)
+    {
+        const char* args[]={"-target",target,"-fvk-t-shift","0","all","-fvk-s-shift","0","all",
+            "-fvk-b-shift","0","all","-fvk-u-shift","0","all"};
+        SessionDesc parsed{};Slang::ComPtr<ISlangUnknown> lifetime;
+        if(SLANG_FAILED(global->parseCommandLineArguments(static_cast<int>(sizeof(args)/sizeof(args[0])),args,&parsed,lifetime.writeRef())))
+            throw std::runtime_error("Could not configure portable Slang descriptor register mapping");
+        // The parser duplicates these options into the target. Copy ONLY the
+        // four shifts into the session: applying both copies corrupts Slang's
+        // binding assignment in the current API, as our direct compiler test demonstrates.
+        std::vector<slang::CompilerOptionEntry> result;
+        for(uint32_t i=0;i<parsed.compilerOptionEntryCount;++i)
+            if(parsed.compilerOptionEntries[i].name==slang::CompilerOptionName::VulkanBindShiftAll)
+                result.push_back(parsed.compilerOptionEntries[i]);
+        if(result.size()!=4)throw std::runtime_error("Slang did not return all four portable binding shifts");
+        return result;
+    }
+
     ShaderCompiler::ShaderCompiler()
     {
     }
@@ -62,6 +209,12 @@ namespace Cacao
         default:
             throw std::runtime_error("Unsupported CacaoType in CacaoShaderCompiler");
         }
+        std::vector<slang::CompilerOptionEntry> options;
+        if(backend==BackendType::Vulkan)options=PortableBindingOptions(m_globalSession.get(),"spirv");
+        if(backend==BackendType::WebGPU)options=PortableBindingOptions(m_globalSession.get(),"wgsl");
+        if(backend==BackendType::OpenGL||backend==BackendType::OpenGLES)options=PortableBindingOptions(m_globalSession.get(),"glsl");
+        sessionDesc.compilerOptionEntries=options.data();
+        sessionDesc.compilerOptionEntryCount=static_cast<uint32_t>(options.size());
         sessionDesc.targetCount = 1;
         sessionDesc.targets = &targetDesc;
         if (SLANG_FAILED(m_globalSession->createSession(sessionDesc, m_session.writeRef())))
@@ -85,6 +238,9 @@ namespace Cacao
             if (targetDesc.profile == SLANG_PROFILE_UNKNOWN)
                 throw std::runtime_error("Unknown Slang profile: " + info.Profile);
             SessionDesc sessionDesc = {};
+            auto options=PortableBindingOptions(m_globalSession.get(),"spirv");
+            sessionDesc.compilerOptionEntries=options.data();
+            sessionDesc.compilerOptionEntryCount=static_cast<uint32_t>(options.size());
             sessionDesc.targetCount = 1;
             sessionDesc.targets = &targetDesc;
             if (SLANG_FAILED(m_globalSession->createSession(sessionDesc, profileSession.writeRef())))
@@ -94,7 +250,24 @@ namespace Cacao
         size_t hash = CalculateHash(info);
         std::filesystem::path cachePath = m_cacheDir / (std::to_string(hash) + ".bin");
         ShaderBlob blob;
-        if (std::filesystem::exists(cachePath))
+        bool canUseCache=std::filesystem::exists(cachePath);
+#if CACAO_BACKEND_WEBGPU
+        auto vertexCache=cachePath;vertexCache.replace_extension(".vertex-layout");
+        bool reflectVertex=m_targetBackend==BackendType::WebGPU && info.Stage==ShaderStage::Vertex;
+        std::vector<WGPUVertexSemantic> vertexInputs;
+        if(reflectVertex&&canUseCache)canUseCache=LoadWebGPUVertexInputs(vertexCache,vertexInputs);
+        auto createShader=[&](){
+            auto shader=device->CreateShaderModule(blob,info);
+            if(reflectVertex){
+                auto wgpu=std::dynamic_pointer_cast<WGPUShaderModule>(shader);
+                if(wgpu)wgpu->SetVertexSemantics(vertexInputs);
+            }
+            return shader;
+        };
+#else
+        auto createShader=[&](){return device->CreateShaderModule(blob,info);};
+#endif
+        if (canUseCache)
         {
             std::ifstream ifs(cachePath, std::ios::binary | std::ios::ate);
             if (!ifs)
@@ -111,7 +284,7 @@ namespace Cacao
             blob.Hash = std::hash<std::string_view>()(
                 std::string_view(reinterpret_cast<const char*>(blob.Data.data()), blob.Data.size())
             );
-            return device->CreateShaderModule(blob, info);
+            return createShader();
         }
         Slang::ComPtr<slang::IBlob> diagnosticsBlob;
         Slang::ComPtr<slang::IModule> slangModule;
@@ -182,6 +355,9 @@ namespace Cacao
             return nullptr;
         }
         blob = ConvertBlob(codeBlob.get());
+#if CACAO_BACKEND_WEBGPU
+        if(reflectVertex)vertexInputs=ReflectWebGPUVertexInputs(linkedProgram.get(),blob,info.EntryPoint);
+#endif
         if (!blob.Data.empty())
         {
             if (!std::filesystem::exists(m_cacheDir))
@@ -194,9 +370,12 @@ namespace Cacao
                 ofs.write(reinterpret_cast<const char*>(blob.Data.data()),
                           static_cast<std::streamsize>(blob.Data.size()));
                 ofs.close();
+#if CACAO_BACKEND_WEBGPU
+                if(reflectVertex)StoreWebGPUVertexInputs(vertexCache,vertexInputs);
+#endif
             }
         }
-        return device->CreateShaderModule(blob, info);
+        return createShader();
     }
 
     std::shared_ptr<ShaderModule> ShaderCompiler::CompileLibrary(
@@ -278,6 +457,9 @@ namespace Cacao
         combined += "|" + std::to_string(static_cast<int>(info.Stage));
         combined += "|" + std::to_string(static_cast<int>(m_targetBackend));
         if (m_targetBackend == BackendType::Vulkan) combined += "|spirv_1_3";
+        if(m_targetBackend==BackendType::WebGPU&&info.Stage==ShaderStage::Vertex)combined+="|wgpu-vertex-layout-v2";
+        if(m_targetBackend==BackendType::Vulkan||m_targetBackend==BackendType::WebGPU||m_targetBackend==BackendType::OpenGL||
+            m_targetBackend==BackendType::OpenGLES)combined+="|portable-descriptor-register-v2";
         if (std::filesystem::exists(info.SourcePath))
         {
             const auto lastWrite = std::filesystem::last_write_time(info.SourcePath).time_since_epoch().count();

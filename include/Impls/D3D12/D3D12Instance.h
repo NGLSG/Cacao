@@ -16,6 +16,7 @@ namespace Cacao
         friend class D3D12Device;
         friend class D3D12Swapchain;
         IDXGIFactory6* GetFactory() const { return m_factory.Get(); }
+        static void BeginDeviceCreation();
 
     public:
         [[nodiscard]] BackendType GetType() const override;

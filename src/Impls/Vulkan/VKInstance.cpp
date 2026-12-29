@@ -42,6 +42,13 @@ namespace Cacao
             .setPEngineName("Cacao Engine");
         std::vector<const char*> enabledLayerNames;
         std::vector<const char*> enabledExtensionNames;
+        // Every platform WSI extension depends on VK_KHR_surface. The platform
+        // extension is always enabled by this backend, so enable its dependency
+        // even when using the default InstanceCreateInfo (e.g. EasyContext).
+        enabledExtensionNames.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
+        if (std::find(m_createInfo.enabledFeatures.begin(), m_createInfo.enabledFeatures.end(), InstanceFeature::Surface) ==
+            m_createInfo.enabledFeatures.end())
+            m_createInfo.enabledFeatures.push_back(InstanceFeature::Surface);
         for (const auto& feature : createInfo.enabledFeatures)
         {
             if (feature == InstanceFeature::ValidationLayer)
@@ -51,19 +58,11 @@ namespace Cacao
             switch (feature)
             {
             case InstanceFeature::Surface:
-                enabledExtensionNames.push_back(VK_KHR_SURFACE_EXTENSION_NAME);
-                break;
+                break; // Platform dependency already enabled exactly once.
             case InstanceFeature::RayTracing:
-                enabledExtensionNames.push_back(VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME);
-                enabledExtensionNames.push_back(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME);
-                enabledExtensionNames.push_back(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME);
-                break;
             case InstanceFeature::BindlessDescriptors:
-                enabledExtensionNames.push_back(VK_EXT_DESCRIPTOR_INDEXING_EXTENSION_NAME);
-                break;
             case InstanceFeature::MeshShader:
-                enabledExtensionNames.push_back(VK_NV_MESH_SHADER_EXTENSION_NAME);
-                break;
+                throw std::invalid_argument("Vulkan ray tracing, bindless and mesh shaders are device features, not instance extensions");
             default:
             case InstanceFeature::ValidationLayer:
                 break;

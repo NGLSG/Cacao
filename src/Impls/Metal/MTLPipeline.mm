@@ -2,6 +2,7 @@
 #include "Impls/Metal/MTLPipeline.h"
 #include "Impls/Metal/MTLDevice.h"
 #import <Metal/Metal.h>
+#include "../../VertexInputValidation.h"
 
 namespace Cacao
 {
@@ -26,7 +27,7 @@ namespace Cacao
         case Format::RGBA16_FLOAT: return MTLVertexFormatHalf4;
         case Format::RGBA8_UNORM:  return MTLVertexFormatUChar4Normalized;
         case Format::RGBA8_SNORM:  return MTLVertexFormatChar4Normalized;
-        default:                   return MTLVertexFormatFloat4;
+        default:                   return MTLVertexFormatInvalid;
         }
     }
 
@@ -132,6 +133,10 @@ namespace Cacao
 
     MTLGraphicsPipeline::MTLGraphicsPipeline(const Ref<Device>& device, const GraphicsPipelineCreateInfo& info)
     {
+        VertexInput::Validate(info, 31, 31);
+        for (auto& attr : info.VertexAttributes)
+            if (ToMTLVertexFormat(attr.Format) == MTLVertexFormatInvalid)
+                throw std::invalid_argument("Metal vertex input format unsupported by this backend");
         m_layout = info.Layout;
         auto mtlDevice = std::dynamic_pointer_cast<MTLDevice>(device);
         if (!mtlDevice) return;

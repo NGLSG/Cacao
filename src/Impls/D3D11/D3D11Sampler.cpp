@@ -8,31 +8,15 @@ namespace Cacao
     {
         D3D11_SAMPLER_DESC desc{};
 
-        bool isLinearMin = (createInfo.MinFilter == Filter::Linear);
-        bool isLinearMag = (createInfo.MagFilter == Filter::Linear);
-        bool isLinearMip = (createInfo.MipmapMode == SamplerMipmapMode::Linear);
-
-        if (createInfo.CompareEnable)
-        {
-            desc.Filter = isLinearMin
-                ? D3D11_FILTER_COMPARISON_MIN_MAG_MIP_LINEAR
-                : D3D11_FILTER_COMPARISON_MIN_MAG_MIP_POINT;
-        }
-        else if (createInfo.AnisotropyEnable && createInfo.MaxAnisotropy > 1.0f)
-        {
-            desc.Filter = D3D11_FILTER_ANISOTROPIC;
-        }
-        else if (isLinearMin && isLinearMag && isLinearMip)
-        {
-            desc.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
-        }
-        else if (!isLinearMin && !isLinearMag && !isLinearMip)
-        {
-            desc.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
-        }
-        else
-        {
-            desc.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+        if(createInfo.UnnormalizedCoordinates)throw std::invalid_argument("D3D11 samplers require normalized coordinates");
+        auto reduction=createInfo.CompareEnable?D3D11_FILTER_REDUCTION_TYPE_COMPARISON:D3D11_FILTER_REDUCTION_TYPE_STANDARD;
+        if(createInfo.AnisotropyEnable&&createInfo.MaxAnisotropy>1.0f)
+            desc.Filter=D3D11_ENCODE_ANISOTROPIC_FILTER(reduction);
+        else{
+            auto min=createInfo.MinFilter==Filter::Linear?D3D11_FILTER_TYPE_LINEAR:D3D11_FILTER_TYPE_POINT;
+            auto mag=createInfo.MagFilter==Filter::Linear?D3D11_FILTER_TYPE_LINEAR:D3D11_FILTER_TYPE_POINT;
+            auto mip=createInfo.MipmapMode==SamplerMipmapMode::Linear?D3D11_FILTER_TYPE_LINEAR:D3D11_FILTER_TYPE_POINT;
+            desc.Filter=D3D11_ENCODE_BASIC_FILTER(min,mag,mip,reduction);
         }
 
         desc.AddressU = D3D11_ToAddressMode(createInfo.AddressModeU);

@@ -144,7 +144,7 @@ endif()
 
 if(CACAO_BACKEND_D3D11)
     target_compile_definitions(Cacao PUBLIC CACAO_BACKEND_D3D11=1)
-    target_link_libraries(Cacao PUBLIC d3d11)
+    target_link_libraries(Cacao PUBLIC d3d11 dxgi)
 endif()
 
 if(CACAO_BACKEND_OPENGL)
@@ -283,6 +283,31 @@ add_custom_command(TARGET ConformanceTest POST_BUILD
     "${CMAKE_CURRENT_SOURCE_DIR}/sprite.slang"
     "$<TARGET_FILE_DIR:ConformanceTest>/sprite.slang")
 add_test(NAME ConformanceTest COMMAND ConformanceTest)
+
+if(WIN32)
+    add_executable(BackendPresentationVertexTest tests/backend_presentation_vertex.cpp)
+    target_link_libraries(BackendPresentationVertexTest PRIVATE Cacao)
+    target_include_directories(BackendPresentationVertexTest PRIVATE third_party/D3D12MA)
+    add_executable(PortableSceneTest tests/portable_scene.cpp)
+    target_link_libraries(PortableSceneTest PRIVATE Cacao)
+    target_include_directories(PortableSceneTest PRIVATE third_party/D3D12MA)
+    foreach(backend IN ITEMS D3D11 D3D12 VULKAN WEBGPU OPENGL)
+        if(CACAO_BACKEND_${backend})
+            string(TOLOWER "${backend}" backend_name)
+            add_test(NAME Backend.PortableScene.${backend_name} COMMAND PortableSceneTest
+                    "${backend_name}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/portable_scene.slang"
+                    "${CMAKE_CURRENT_BINARY_DIR}/shader_cache_portable_scene/${backend_name}"
+                    "${CMAKE_CURRENT_BINARY_DIR}/portable-scene-${backend_name}.rgba")
+            set_tests_properties(Backend.PortableScene.${backend_name} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
+            foreach(test_mode IN ITEMS present vertex)
+                add_test(NAME Backend.PresentationVertex.${backend_name}.${test_mode} COMMAND BackendPresentationVertexTest
+                    "${backend_name}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/backend_presentation_vertex.slang"
+                    "${CMAKE_CURRENT_BINARY_DIR}/shader_cache_presentation_vertex/${backend_name}" "${test_mode}")
+                set_tests_properties(Backend.PresentationVertex.${backend_name}.${test_mode} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+            endforeach()
+        endif()
+    endforeach()
+endif()
 
 add_executable(ResourceRegressionTest tests/resource_regressions.cpp)
 target_link_libraries(ResourceRegressionTest PRIVATE Cacao)

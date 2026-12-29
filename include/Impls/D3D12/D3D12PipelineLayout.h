@@ -11,6 +11,8 @@ namespace Cacao
         ComPtr<ID3D12RootSignature> m_rootSignature;
         Ref<Device> m_device;
         PipelineLayoutCreateInfo m_createInfo;
+        struct RootTables { int resources=-1,samplers=-1; };
+        std::vector<RootTables> m_rootTables;
 
         friend class D3D12GraphicsPipeline;
         friend class D3D12ComputePipeline;
@@ -23,6 +25,7 @@ namespace Cacao
         static Ref<D3D12PipelineLayout> Create(const Ref<Device>& device, const PipelineLayoutCreateInfo& info);
         ID3D12RootSignature* GetHandle() const { return m_rootSignature.Get(); }
         const PipelineLayoutCreateInfo& GetCreateInfo() const { return m_createInfo; }
+        const RootTables& GetRootTables(uint32_t set) const {return m_rootTables.at(set);}
     };
 }
 

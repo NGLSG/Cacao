@@ -7,6 +7,9 @@
 #include "Impls/OpenGL/GLBindingGroup.h"
 #include "Impls/OpenGL/GLQueryPool.h"
 #include "QueryPool.h"
+#include <limits>
+#include "../../PortableTextureTransfer.h"
+#include "../../PortableResourceState.h"
 
 namespace Cacao
 {
@@ -16,6 +19,11 @@ namespace Cacao
         m_commands.reserve(INITIAL_COMMAND_CAPACITY);
     }
 
+    GLCommandBufferEncoder::~GLCommandBufferEncoder()
+    {
+        if(m_fbo)glDeleteFramebuffers(1,&m_fbo);
+        if(m_vao)glDeleteVertexArrays(1,&m_vao);
+    }
     Ref<GLCommandBufferEncoder> GLCommandBufferEncoder::Create(CommandBufferType type)
     {
         return std::make_shared<GLCommandBufferEncoder>(type);
@@ -57,55 +65,53 @@ namespace Cacao
 #endif
         m_commands.push_back([this, info]()
         {
-            bool hasValidTexture = false;
-            for (auto& att : info.ColorAttachments)
-                if (att.Texture) hasValidTexture = true;
-
-            if (hasValidTexture)
+            if(info.ColorAttachments.empty() && !info.DepthAttachment && !info.StencilAttachment)
+                throw std::invalid_argument("OpenGL render pass requires attachment");
+            if(m_fbo==0)glGenFramebuffers(1,&m_fbo);
+            glBindFramebuffer(GL_FRAMEBUFFER,m_fbo);
+            for(uint32_t i=0;i<m_previousColorAttachmentCount;++i)
+                glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0+i,GL_TEXTURE_2D,0,0);
+            std::vector<GLenum> drawBuffers;
+            for(uint32_t i=0;i<info.ColorAttachments.size();++i)
             {
-                if (m_fbo == 0) glGenFramebuffers(1, &m_fbo);
-                glBindFramebuffer(GL_FRAMEBUFFER, m_fbo);
-                for (uint32_t i = 0; i < info.ColorAttachments.size(); ++i)
-                {
-                    auto glTex = std::dynamic_pointer_cast<GLTexture>(info.ColorAttachments[i].Texture);
-                    if (glTex)
-                        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0 + i,
-                            glTex->GetTarget(), glTex->GetHandle(), 0);
-                }
+                auto tex=std::dynamic_pointer_cast<GLTexture>(info.ColorAttachments[i].Texture);
+                if(!tex || tex->GetTarget()!=GL_TEXTURE_2D) throw std::invalid_argument("OpenGL portable pass requires 2D color attachments");
+                glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0+i,GL_TEXTURE_2D,tex->GetHandle(),0);
+                drawBuffers.push_back(GL_COLOR_ATTACHMENT0+i);
             }
-            else
+            m_previousColorAttachmentCount=static_cast<uint32_t>(info.ColorAttachments.size());
+            if(drawBuffers.empty())drawBuffers.push_back(GL_NONE);
+            glDrawBuffers(static_cast<GLsizei>(drawBuffers.size()),drawBuffers.data());
+            glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,0,0);
+            glFramebufferTexture2D(GL_FRAMEBUFFER,GL_STENCIL_ATTACHMENT,GL_TEXTURE_2D,0,0);
+            auto depth=info.DepthAttachment?std::dynamic_pointer_cast<GLTexture>(info.DepthAttachment->Texture):nullptr;
+            auto stencil=info.StencilAttachment?std::dynamic_pointer_cast<GLTexture>(info.StencilAttachment->Texture):nullptr;
+            if(depth){
+                bool packed=depth->GetFormat()==Format::D24_UNORM_S8_UINT||depth->GetFormat()==Format::D32_FLOAT_S8_UINT;
+                glFramebufferTexture2D(GL_FRAMEBUFFER,packed?GL_DEPTH_STENCIL_ATTACHMENT:GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,depth->GetHandle(),0);
+            }
+            if(stencil && stencil!=depth)glFramebufferTexture2D(GL_FRAMEBUFFER,GL_STENCIL_ATTACHMENT,GL_TEXTURE_2D,stencil->GetHandle(),0);
+            if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)throw std::runtime_error("OpenGL render framebuffer incomplete");
+            glEnable(GL_SCISSOR_TEST);
+            // Native GL image storage uses row zero as Cacao top-left; clip-control normalizes NDC.
+            m_framebufferHeight=info.ColorAttachments.empty()?depth->GetHeight():info.ColorAttachments[0].Texture->GetHeight();
+            glScissor(info.RenderArea.OffsetX,info.RenderArea.OffsetY,
+                info.RenderArea.Width,info.RenderArea.Height);
+            glColorMask(GL_TRUE,GL_TRUE,GL_TRUE,GL_TRUE);glDepthMask(GL_TRUE);glStencilMask(0xff);
+            for(uint32_t i=0;i<info.ColorAttachments.size();++i)
+                if(info.ColorAttachments[i].LoadOp==AttachmentLoadOp::Clear)
+                    glClearBufferfv(GL_COLOR,i,info.ColorAttachments[i].ClearValue.Color);
+            if(info.DepthAttachment && info.DepthAttachment->LoadOp==AttachmentLoadOp::Clear)
             {
-                glBindFramebuffer(GL_FRAMEBUFFER, 0);
+                float d=info.DepthAttachment->ClearDepthStencil.Depth;
+                glClearBufferfv(GL_DEPTH,0,&d);
             }
-
-            for (auto& att : info.ColorAttachments)
+            if(info.StencilAttachment && info.StencilAttachment->LoadOp==AttachmentLoadOp::Clear)
             {
-                if (att.LoadOp == AttachmentLoadOp::Clear)
-                {
-                    glClearColor(att.ClearValue.Color[0], att.ClearValue.Color[1],
-                                 att.ClearValue.Color[2], att.ClearValue.Color[3]);
-                    glClear(GL_COLOR_BUFFER_BIT);
-                }
+                GLint value=info.StencilAttachment->ClearDepthStencil.Stencil;
+                glClearBufferiv(GL_STENCIL,0,&value);
             }
-
-            if (info.DepthAttachment)
-            {
-                if (hasValidTexture)
-                {
-                    auto glDepth = std::dynamic_pointer_cast<GLTexture>(info.DepthAttachment->Texture);
-                    if (glDepth)
-                        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT,
-                            glDepth->GetTarget(), glDepth->GetHandle(), 0);
-                }
-                if (info.DepthAttachment->LoadOp == AttachmentLoadOp::Clear)
-                {
-                    glClearDepthf(info.DepthAttachment->ClearDepthStencil.Depth);
-                    glClearStencil(info.DepthAttachment->ClearDepthStencil.Stencil);
-                    glClear(GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
-                }
-            }
-
-            if (m_vao == 0) { glGenVertexArrays(1, &m_vao); }
+            if(m_vao==0)glGenVertexArrays(1,&m_vao);
             glBindVertexArray(m_vao);
         });
     }
@@ -118,18 +124,40 @@ namespace Cacao
     void GLCommandBufferEncoder::BindGraphicsPipeline(const Ref<GraphicsPipeline>& pipeline)
     {
         auto glPipeline = std::dynamic_pointer_cast<GLGraphicsPipeline>(pipeline);
-        m_commands.push_back([glPipeline]() { if (glPipeline) glPipeline->Bind(); });
+        if (!glPipeline) throw std::invalid_argument("OpenGL pipeline belongs to another backend");
+        m_commands.push_back([this, glPipeline]()
+        {
+            if (m_vao == 0) glGenVertexArrays(1, &m_vao);
+            glBindVertexArray(m_vao);
+            glPipeline->Bind();
+            m_currentPipeline = glPipeline;
+            m_currentTopology = glPipeline->GetState().topology;
+            for (auto location : m_enabledAttributes) glDisableVertexAttribArray(location);
+            m_enabledAttributes.clear();
+            for (auto& binding : glPipeline->GetVertexBindings())
+                glVertexBindingDivisor(binding.Binding, binding.InputRate == VertexInputRate::Instance ? 1 : 0);
+            for (auto& attr : glPipeline->GetVertexAttributes())
+            {
+                auto format = VertexFormatToGL(attr.Format);
+                if (format.integer) glVertexAttribIFormat(attr.Location, format.components, format.type, attr.Offset);
+                else glVertexAttribFormat(attr.Location, format.components, format.type, format.normalized, attr.Offset);
+                glVertexAttribBinding(attr.Location, attr.Binding);
+                glEnableVertexAttribArray(attr.Location);
+                m_enabledAttributes.push_back(attr.Location);
+            }
+            for (auto& bound : m_vertexBuffers) ApplyVertexBuffer(bound.first, bound.second.first, bound.second.second);
+        });
     }
 
     void GLCommandBufferEncoder::BindComputePipeline(const Ref<ComputePipeline>& pipeline)
     {
         auto glPipeline = std::dynamic_pointer_cast<GLComputePipeline>(pipeline);
-        m_commands.push_back([glPipeline]() { if (glPipeline) glUseProgram(glPipeline->GetProgram()); });
+        m_commands.push_back([this,glPipeline]() { if (!glPipeline)throw std::invalid_argument("OpenGL compute pipeline belongs to another backend"); m_currentCompute=glPipeline;glUseProgram(glPipeline->GetProgram()); });
     }
 
     void GLCommandBufferEncoder::SetViewport(const Viewport& viewport)
     {
-        m_commands.push_back([viewport]()
+        m_commands.push_back([this,viewport]()
         {
             glViewport(static_cast<GLint>(viewport.X), static_cast<GLint>(viewport.Y),
                        static_cast<GLsizei>(viewport.Width), static_cast<GLsizei>(viewport.Height));
@@ -139,7 +167,7 @@ namespace Cacao
 
     void GLCommandBufferEncoder::SetScissor(const Rect2D& scissor)
     {
-        m_commands.push_back([scissor]()
+        m_commands.push_back([this,scissor]()
         {
             glEnable(GL_SCISSOR_TEST);
             glScissor(scissor.OffsetX, scissor.OffsetY,
@@ -149,22 +177,29 @@ namespace Cacao
 
     void GLCommandBufferEncoder::BindVertexBuffer(uint32_t binding, const Ref<Buffer>& buffer, uint64_t offset)
     {
-#ifndef NDEBUG
-        if (buffer && !(buffer->GetUsage() & BufferUsageFlags::VertexBuffer))
-            fprintf(stderr, "[Cacao WARNING] GL: BindVertexBuffer with buffer missing VertexBuffer usage flag. "
-                    "Vulkan will reject this.\n");
-#endif
-        auto glBuf = std::dynamic_pointer_cast<GLBuffer>(buffer);
-        m_commands.push_back([this, binding, glBuf, offset]()
+        if (!std::dynamic_pointer_cast<GLBuffer>(buffer) || !(buffer->GetUsage() & BufferUsageFlags::VertexBuffer) ||
+            offset >= buffer->GetSize() || offset > static_cast<uint64_t>(std::numeric_limits<GLintptr>::max()))
+            throw std::invalid_argument("OpenGL invalid vertex buffer usage or offset");
+        m_commands.push_back([this, binding, buffer, offset]()
         {
-            if (!glBuf) return;
-            if (m_vao == 0) glGenVertexArrays(1, &m_vao);
-            glBindVertexArray(m_vao);
-            glBindBuffer(GL_ARRAY_BUFFER, glBuf->GetHandle());
-            glEnableVertexAttribArray(binding);
-            glVertexAttribPointer(binding, 4, GL_FLOAT, GL_FALSE, 0,
-                                  reinterpret_cast<const void*>(static_cast<uintptr_t>(offset)));
+            bool replaced = false;
+            for (auto& bound : m_vertexBuffers)
+                if (bound.first == binding) { bound.second = {buffer, offset}; replaced = true; break; }
+            if (!replaced) m_vertexBuffers.push_back({binding, {buffer, offset}});
+            if (m_currentPipeline) ApplyVertexBuffer(binding, buffer, offset);
         });
+    }
+
+    void GLCommandBufferEncoder::ApplyVertexBuffer(uint32_t binding, const Ref<Buffer>& buffer, uint64_t offset)
+    {
+        const auto glBuf = std::static_pointer_cast<GLBuffer>(buffer);
+        for (auto& declared : m_currentPipeline->GetVertexBindings())
+            if (declared.Binding == binding)
+            {
+                glBindVertexArray(m_vao);
+                glBindVertexBuffer(binding, glBuf->GetHandle(), static_cast<GLintptr>(offset), declared.Stride);
+                return;
+            }
     }
 
     void GLCommandBufferEncoder::BindIndexBuffer(const Ref<Buffer>& buffer, uint64_t offset, IndexType indexType)
@@ -176,30 +211,51 @@ namespace Cacao
 #endif
         auto glBuf = std::dynamic_pointer_cast<GLBuffer>(buffer);
         GLenum glType = (indexType == IndexType::UInt32) ? GL_UNSIGNED_INT : GL_UNSIGNED_SHORT;
-        m_commands.push_back([this, glBuf, glType]()
+        if (!glBuf || !(buffer->GetUsage() & BufferUsageFlags::IndexBuffer) || offset >= buffer->GetSize() || offset % (glType == GL_UNSIGNED_INT ? 4 : 2))
+            throw std::invalid_argument("OpenGL invalid index buffer usage or offset");
+        m_commands.push_back([this, glBuf, glType, offset]()
         {
             if (!glBuf) return;
             if (m_vao == 0) { glGenVertexArrays(1, &m_vao); glBindVertexArray(m_vao); }
             glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, glBuf->GetHandle());
             m_currentIndexType = glType;
+            m_indexBufferOffset = offset;
         });
     }
 
-    void GLCommandBufferEncoder::BindDescriptorSets(const Ref<GraphicsPipeline>& pipeline, uint32_t firstSet,
-                                                     std::span<const Ref<DescriptorSet>> descriptorSets)
+    void GLCommandBufferEncoder::ApplyPairs(GLuint program,const std::vector<GLSamplerPair>& pairs,const std::vector<Ref<GLBindingGroup>>& groups)
     {
-        auto glPipeline = std::dynamic_pointer_cast<GLGraphicsPipeline>(pipeline);
-        m_commands.push_back([glPipeline, sets = std::vector<Ref<DescriptorSet>>(descriptorSets.begin(), descriptorSets.end())]()
-        {
-            GLuint program = glPipeline ? glPipeline->GetProgram() : 0;
-            for (auto& set : sets)
-            {
-                if (auto glSet = std::dynamic_pointer_cast<GLBindingGroup>(set))
-                    glSet->Bind(program);
+        for(uint32_t i=0;i<groups.size();++i)if(groups[i])groups[i]->BindNonSampled(i);
+        GLint limit=0;glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS,&limit);
+        uint32_t unit=0;
+        auto find=[&](uint32_t set,uint32_t binding,GLBindingEntry::Type type)->const GLBindingEntry*{
+            if(set>=groups.size()||!groups[set])return nullptr;
+            return groups[set]->Find(binding,type);
+        };
+        for(auto& pair:pairs){
+            GLint location=glGetUniformLocation(program,pair.uniform.c_str());
+            if(location<0)continue;
+            auto texture=find(pair.textureSet,pair.textureBinding,GLBindingEntry::Type::Texture);
+            auto sampler=pair.samplerSet==UINT32_MAX?nullptr:find(pair.samplerSet,pair.samplerBinding,GLBindingEntry::Type::Sampler);
+            if(!texture||(!sampler&&pair.samplerSet!=UINT32_MAX))throw std::invalid_argument("OpenGL missing sampled texture or sampler descriptor: "+pair.uniform);
+            if(unit>=static_cast<uint32_t>(limit))throw std::invalid_argument("OpenGL texture/sampler pair count exceeds device limit");
+            glActiveTexture(GL_TEXTURE0+unit);glBindTexture(texture->target,texture->resource);glBindSampler(unit,sampler?sampler->resource:0);
+            glUniform1i(location,unit++);
+        }
+    }
+    void GLCommandBufferEncoder::BindDescriptorSets(const Ref<GraphicsPipeline>& pipeline,uint32_t firstSet,std::span<const Ref<DescriptorSet>> descriptorSets)
+    {
+        auto glPipeline=std::dynamic_pointer_cast<GLGraphicsPipeline>(pipeline);
+        if(!glPipeline)throw std::invalid_argument("OpenGL invalid pipeline for descriptor sets");
+        m_commands.push_back([this,firstSet,sets=std::vector<Ref<DescriptorSet>>(descriptorSets.begin(),descriptorSets.end())](){
+            if(m_graphicsSets.size()<firstSet+sets.size())m_graphicsSets.resize(firstSet+sets.size());
+            for(uint32_t i=0;i<sets.size();++i){
+                auto group=std::dynamic_pointer_cast<GLBindingGroup>(sets[i]);
+                if(!group)throw std::invalid_argument("OpenGL descriptor set belongs to another backend");
+                m_graphicsSets[firstSet+i]=group;
             }
         });
     }
-
     void GLCommandBufferEncoder::PushConstants(const Ref<GraphicsPipeline>& pipeline, ShaderStage stageFlags,
                                                uint32_t offset, uint32_t size, const void* data)
     {
@@ -219,12 +275,23 @@ namespace Cacao
     void GLCommandBufferEncoder::Draw(uint32_t vertexCount, uint32_t instanceCount,
                                        uint32_t firstVertex, uint32_t firstInstance)
     {
-        m_commands.push_back([this, vertexCount, instanceCount, firstVertex]()
+#ifdef CACAO_GLES
+        if (firstInstance) throw std::invalid_argument("OpenGL ES core has no base-instance draw");
+#endif
+        m_commands.push_back([this, vertexCount, instanceCount, firstVertex, firstInstance]()
         {
-            if (instanceCount > 1)
-                glDrawArraysInstanced(m_currentTopology, firstVertex, vertexCount, instanceCount);
-            else
-                glDrawArrays(m_currentTopology, firstVertex, vertexCount);
+            if (!instanceCount || !vertexCount) return;
+            if(!m_currentPipeline)throw std::logic_error("OpenGL draw without pipeline");
+            ApplyPairs(m_currentPipeline->GetProgram(),m_currentPipeline->GetSamplerPairs(),m_graphicsSets);
+#ifndef CACAO_GLES
+            if (firstInstance)
+            {
+                if (!glDrawArraysInstancedBaseInstance) throw std::runtime_error("OpenGL base instance unsupported");
+                glDrawArraysInstancedBaseInstance(m_currentTopology, firstVertex, vertexCount, instanceCount, firstInstance);
+                return;
+            }
+#endif
+            glDrawArraysInstanced(m_currentTopology, firstVertex, vertexCount, instanceCount);
         });
     }
 
@@ -232,43 +299,52 @@ namespace Cacao
                                               uint32_t firstIndex, int32_t vertexOffset,
                                               uint32_t firstInstance)
     {
-        m_commands.push_back([this, indexCount, instanceCount, firstIndex, vertexOffset]()
+#ifdef CACAO_GLES
+        if (firstInstance) throw std::invalid_argument("OpenGL ES core has no base-instance draw");
+#endif
+        m_commands.push_back([this, indexCount, instanceCount, firstIndex, vertexOffset, firstInstance]()
         {
-            size_t indexSize = (m_currentIndexType == GL_UNSIGNED_INT) ? 4 : 2;
-            auto offset = reinterpret_cast<const void*>(static_cast<uintptr_t>(firstIndex * indexSize));
-            if (instanceCount > 1)
-                glDrawElementsInstancedBaseVertex(m_currentTopology, indexCount, m_currentIndexType,
-                                                   offset, instanceCount, vertexOffset);
-            else
-                glDrawElementsBaseVertex(m_currentTopology, indexCount, m_currentIndexType,
-                                          offset, vertexOffset);
+            if (!instanceCount || !indexCount) return;
+            if(!m_currentPipeline)throw std::logic_error("OpenGL draw without pipeline");
+            ApplyPairs(m_currentPipeline->GetProgram(),m_currentPipeline->GetSamplerPairs(),m_graphicsSets);
+            uint64_t indexSize = (m_currentIndexType == GL_UNSIGNED_INT) ? 4 : 2;
+            auto offset = reinterpret_cast<const void*>(static_cast<uintptr_t>(m_indexBufferOffset + firstIndex * indexSize));
+#ifndef CACAO_GLES
+            if (firstInstance)
+            {
+                if (!glDrawElementsInstancedBaseVertexBaseInstance) throw std::runtime_error("OpenGL base instance unsupported");
+                glDrawElementsInstancedBaseVertexBaseInstance(m_currentTopology, indexCount, m_currentIndexType,
+                    offset, instanceCount, vertexOffset, firstInstance);
+                return;
+            }
+#endif
+            glDrawElementsInstancedBaseVertex(m_currentTopology, indexCount, m_currentIndexType, offset, instanceCount, vertexOffset);
         });
     }
 
     void GLCommandBufferEncoder::Dispatch(uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ)
     {
-        m_commands.push_back([groupCountX, groupCountY, groupCountZ]()
+        m_commands.push_back([this,groupCountX, groupCountY, groupCountZ]()
         {
+            if(!m_currentCompute)throw std::logic_error("OpenGL dispatch without pipeline");
+            ApplyPairs(m_currentCompute->GetProgram(),m_currentCompute->GetSamplerPairs(),m_computeSets);
             glDispatchCompute(groupCountX, groupCountY, groupCountZ);
             glMemoryBarrier(GL_ALL_BARRIER_BITS);
         });
     }
 
-    void GLCommandBufferEncoder::BindComputeDescriptorSets(const Ref<ComputePipeline>& pipeline, uint32_t firstSet,
-                                                            std::span<const Ref<DescriptorSet>> descriptorSets)
+    void GLCommandBufferEncoder::BindComputeDescriptorSets(const Ref<ComputePipeline>& pipeline,uint32_t firstSet,std::span<const Ref<DescriptorSet>> descriptorSets)
     {
-        auto glPipeline = std::dynamic_pointer_cast<GLComputePipeline>(pipeline);
-        m_commands.push_back([glPipeline, sets = std::vector<Ref<DescriptorSet>>(descriptorSets.begin(), descriptorSets.end())]()
-        {
-            GLuint program = glPipeline ? glPipeline->GetProgram() : 0;
-            for (auto& set : sets)
-            {
-                if (auto glSet = std::dynamic_pointer_cast<GLBindingGroup>(set))
-                    glSet->Bind(program);
+        if(!std::dynamic_pointer_cast<GLComputePipeline>(pipeline))throw std::invalid_argument("OpenGL invalid compute pipeline for descriptor sets");
+        m_commands.push_back([this,firstSet,sets=std::vector<Ref<DescriptorSet>>(descriptorSets.begin(),descriptorSets.end())](){
+            if(m_computeSets.size()<firstSet+sets.size())m_computeSets.resize(firstSet+sets.size());
+            for(uint32_t i=0;i<sets.size();++i){
+                auto group=std::dynamic_pointer_cast<GLBindingGroup>(sets[i]);
+                if(!group)throw std::invalid_argument("OpenGL descriptor set belongs to another backend");
+                m_computeSets[firstSet+i]=group;
             }
         });
     }
-
     void GLCommandBufferEncoder::ComputePushConstants(const Ref<ComputePipeline>& pipeline, ShaderStage stageFlags,
                                                       uint32_t offset, uint32_t size, const void* data)
     {
@@ -292,6 +368,8 @@ namespace Cacao
         m_commands.push_back([this, glBuf, offset, drawCount, stride]()
         {
             if (!glBuf) return;
+            if(!m_currentPipeline)throw std::logic_error("OpenGL indirect draw without pipeline");
+            ApplyPairs(m_currentPipeline->GetProgram(),m_currentPipeline->GetSamplerPairs(),m_graphicsSets);
             glBindBuffer(GL_DRAW_INDIRECT_BUFFER, glBuf->GetHandle());
             for (uint32_t i = 0; i < drawCount; i++)
                 glDrawArraysIndirect(m_currentTopology,
@@ -306,6 +384,8 @@ namespace Cacao
         m_commands.push_back([this, glBuf, offset, drawCount, stride]()
         {
             if (!glBuf) return;
+            if(!m_currentPipeline)throw std::logic_error("OpenGL indirect draw without pipeline");
+            ApplyPairs(m_currentPipeline->GetProgram(),m_currentPipeline->GetSamplerPairs(),m_graphicsSets);
             glBindBuffer(GL_DRAW_INDIRECT_BUFFER, glBuf->GetHandle());
             for (uint32_t i = 0; i < drawCount; i++)
                 glDrawElementsIndirect(m_currentTopology, m_currentIndexType,
@@ -316,9 +396,11 @@ namespace Cacao
     void GLCommandBufferEncoder::DispatchIndirect(const Ref<Buffer>& argBuffer, uint64_t offset)
     {
         auto glBuf = std::dynamic_pointer_cast<GLBuffer>(argBuffer);
-        m_commands.push_back([glBuf, offset]()
+        m_commands.push_back([this,glBuf, offset]()
         {
             if (!glBuf) return;
+            if(!m_currentCompute)throw std::logic_error("OpenGL indirect dispatch without pipeline");
+            ApplyPairs(m_currentCompute->GetProgram(),m_currentCompute->GetSamplerPairs(),m_computeSets);
             glBindBuffer(GL_DISPATCH_INDIRECT_BUFFER, glBuf->GetHandle());
             glDispatchComputeIndirect(static_cast<GLintptr>(offset));
             glMemoryBarrier(GL_ALL_BARRIER_BITS);
@@ -358,37 +440,39 @@ namespace Cacao
     }
 
     void GLCommandBufferEncoder::CopyBufferToImage(const Ref<Buffer>& srcBuffer, const Ref<Texture>& dstImage,
-                                                    ResourceState dstImageLayout,
-                                                    std::span<const BufferImageCopy> regions)
+        ResourceState dstImageLayout, std::span<const BufferImageCopy> regions)
     {
-#ifndef NDEBUG
-        if (m_barrierValidation && dstImage &&
-            m_transitionedTextures.find(dstImage.get()) == m_transitionedTextures.end())
+        auto glBuf=std::dynamic_pointer_cast<GLBuffer>(srcBuffer);
+        auto glTex=std::dynamic_pointer_cast<GLTexture>(dstImage);
+        if(!glBuf||!glTex) throw std::invalid_argument("GL texture upload requires valid resources");
+        for(const auto& r:regions) PortableTextureTransfer::Validate(*srcBuffer,*dstImage,r);
+        m_commands.push_back([glBuf,glTex,regions=std::vector<BufferImageCopy>(regions.begin(),regions.end())]()
         {
-            fprintf(stderr, "[Cacao WARNING] GL: CopyBufferToImage without TransitionImage(). "
-                    "This will cause errors on Vulkan/DX12.\n");
-        }
-#endif
-        auto glBuf = std::dynamic_pointer_cast<GLBuffer>(srcBuffer);
-        auto glTex = std::dynamic_pointer_cast<GLTexture>(dstImage);
-        m_commands.push_back([glBuf, glTex, regions = std::vector<BufferImageCopy>(regions.begin(), regions.end())]()
-        {
-            if (!glBuf || !glTex) return;
-            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
-            auto glFmt = FormatToGL(glTex->GetFormat());
-            const uint8_t* cpuData = static_cast<const uint8_t*>(glBuf->GetMappedPtr());
-            for (auto& region : regions)
+            GLint oldPbo=0,oldAlign=0,oldRow=0,oldHeight=0;
+            glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING,&oldPbo);
+            glGetIntegerv(GL_UNPACK_ALIGNMENT,&oldAlign);
+            glGetIntegerv(GL_UNPACK_ROW_LENGTH,&oldRow);
+            glGetIntegerv(GL_UNPACK_IMAGE_HEIGHT,&oldHeight);
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER,glBuf->GetHandle());
+            glPixelStorei(GL_UNPACK_ALIGNMENT,1);
+            const auto fmt=FormatToGL(glTex->GetFormat());
+            glBindTexture(glTex->GetTarget(),glTex->GetHandle());
+            for(const auto& r:regions)
             {
-                glBindTexture(glTex->GetTarget(), glTex->GetHandle());
-                const void* srcData = cpuData ? (cpuData + region.BufferOffset) : nullptr;
-                if (srcData)
-                {
-                    glTexSubImage2D(glTex->GetTarget(), region.ImageSubresource.MipLevel,
-                                    region.ImageOffsetX, region.ImageOffsetY,
-                                    region.ImageExtentWidth, region.ImageExtentHeight,
-                                    glFmt.format, glFmt.type, srcData);
-                }
+                glPixelStorei(GL_UNPACK_ROW_LENGTH,r.BufferRowLength);
+                glPixelStorei(GL_UNPACK_IMAGE_HEIGHT,r.BufferImageHeight);
+                const void* offset=reinterpret_cast<const void*>(static_cast<uintptr_t>(r.BufferOffset));
+                if(glTex->GetTarget()==GL_TEXTURE_2D)
+                    glTexSubImage2D(GL_TEXTURE_2D,r.ImageSubresource.MipLevel,r.ImageOffsetX,r.ImageOffsetY,
+                        r.ImageExtentWidth,r.ImageExtentHeight,fmt.format,fmt.type,offset);
+                else
+                    glTexSubImage3D(glTex->GetTarget(),r.ImageSubresource.MipLevel,r.ImageOffsetX,r.ImageOffsetY,
+                        r.ImageOffsetZ+r.ImageSubresource.BaseArrayLayer,r.ImageExtentWidth,r.ImageExtentHeight,
+                        r.ImageExtentDepth*r.ImageSubresource.LayerCount,fmt.format,fmt.type,offset);
             }
+            glPixelStorei(GL_UNPACK_ALIGNMENT,oldAlign);glPixelStorei(GL_UNPACK_ROW_LENGTH,oldRow);
+            glPixelStorei(GL_UNPACK_IMAGE_HEIGHT,oldHeight);glBindBuffer(GL_PIXEL_UNPACK_BUFFER,oldPbo);
+            glBindTexture(glTex->GetTarget(),0);
         });
     }
 
@@ -403,6 +487,7 @@ namespace Cacao
     void GLCommandBufferEncoder::TransitionImage(const Ref<Texture>& texture, ImageTransition transition,
                                                   const ImageSubresourceRange&)
     {
+        if(auto native=std::dynamic_pointer_cast<GLTexture>(texture))native->SetCurrentState(StateAfter(transition));
 #ifndef NDEBUG
         if (texture && m_barrierValidation)
             m_transitionedTextures.insert(texture.get());
@@ -501,8 +586,13 @@ namespace Cacao
         glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &prevFBO);
         glGetIntegerv(GL_CURRENT_PROGRAM, &prevProgram);
 
+        m_currentPipeline.reset();m_currentCompute.reset();m_graphicsSets.clear();m_computeSets.clear();
+        m_vertexBuffers.clear();
+        m_indexBufferOffset = 0;
         for (auto& cmd : m_commands)
             cmd();
+        m_currentPipeline.reset();m_currentCompute.reset();m_graphicsSets.clear();m_computeSets.clear();
+        m_vertexBuffers.clear();
         m_commands.clear();
 
         glBindVertexArray(prevVAO);

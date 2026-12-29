@@ -51,7 +51,7 @@ namespace Cacao
     }
 
     WGPUTextureImpl::WGPUTextureImpl(::WGPUTexture texture, const TextureCreateInfo& info)
-        : m_texture(texture), m_createInfo(info), m_ownsTexture(false)
+        : m_texture(texture), m_createInfo(info), m_ownsTexture(true)
     {
         m_currentState = info.InitialState;
     }

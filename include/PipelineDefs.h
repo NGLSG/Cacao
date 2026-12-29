@@ -21,6 +21,7 @@ namespace Cacao
         Clear, And, AndReverse, Copy, AndInverted, NoOp, Xor, Or, Nor, Equiv, Invert, OrReverse, CopyInverted,
         OrInverted, Nand, Set
     };
+    // Input advances once per vertex or once per instance. Arbitrary instance divisors are not represented by this ABI.
     enum class VertexInputRate { Vertex, Instance };
     struct VertexInputAttribute
     {

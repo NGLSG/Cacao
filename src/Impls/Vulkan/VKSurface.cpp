@@ -1,4 +1,6 @@
 #include <Impls/Vulkan/VKSurface.h>
+#include <array>
+#include <algorithm>
 #include <Impls/Vulkan/VKAdapter.h>
 #include <Impls/Vulkan/VKInstance.h>
 #include "Impls/Vulkan/VKDevice.h"
@@ -186,12 +188,27 @@ namespace Cacao
         {
             throw std::runtime_error("Adapter is null in VKSurface::GetCapabilities");
         }
-        auto pyDevice = std::dynamic_pointer_cast<VKAdapter>(adapter)->GetPhysicalDevice();
-        std::vector<vk::PresentModeKHR> vkPresentModes = pyDevice.getSurfacePresentModesKHR(m_surface);
+        auto nativeAdapter = std::dynamic_pointer_cast<VKAdapter>(adapter);
+        if (!nativeAdapter || !m_surface)
+            throw std::invalid_argument("Vulkan mode query requires compatible adapter and surface");
+        const VkPhysicalDevice native = nativeAdapter->GetNativePhysicalDevice();
+        const VkSurfaceKHR surface = GetNativeSurface();
+        // The set of core/extension present modes is small. Keep an untrusted driver
+        // count from becoming an unbounded allocation and handle changing enumerations.
+        std::array<VkPresentModeKHR, 64> modes{};
+        modes.fill(VK_PRESENT_MODE_MAX_ENUM_KHR);
+        uint32_t count = static_cast<uint32_t>(modes.size());
+        const auto result = vkGetPhysicalDeviceSurfacePresentModesKHR(native, surface, &count, modes.data());
+        if (result != VK_SUCCESS || count > modes.size())
+            throw std::runtime_error("Vulkan present mode query failed: VkResult=" +
+                std::to_string(static_cast<int>(result)) + ", count=" + std::to_string(count));
         m_presentModes.clear();
-        for (const auto& vkPresentMode : vkPresentModes)
+        for (uint32_t i = 0; i < count; ++i)
         {
-            switch (vkPresentMode)
+            if (modes[i] == VK_PRESENT_MODE_MAX_ENUM_KHR ||
+                std::find(modes.begin(), modes.begin()+i, modes[i]) != modes.begin()+i)
+                throw std::runtime_error("Vulkan native present query returned an unwritten or duplicate mode");
+            switch (static_cast<vk::PresentModeKHR>(modes[i]))
             {
             case vk::PresentModeKHR::eImmediate:
                 m_presentModes.push_back(PresentMode::Immediate);
@@ -234,6 +251,9 @@ namespace Cacao
     {
         uint32_t presentQueueFamilyIndex = GetPresentQueueFamilyIndex(
             device->GetParentAdapter());
+        auto created = device->GetAllQueueFamilyIndices();
+        if (std::find(created.begin(), created.end(), presentQueueFamilyIndex) == created.end())
+            throw std::runtime_error("Vulkan present queue family unavailable; create device using CompatibleSurface");
         vk::Queue vkQueue = std::dynamic_pointer_cast<VKDevice>(device)->GetHandle().getQueue(
             presentQueueFamilyIndex, 0);
         return VKQueue::Create(device, vkQueue, QueueType::Present, 0);

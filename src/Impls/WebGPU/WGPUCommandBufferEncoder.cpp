@@ -3,6 +3,8 @@
 #include "Impls/WebGPU/WGPUTexture.h"
 #include "Impls/WebGPU/WGPUPipeline.h"
 #include "Impls/WebGPU/WGPUDescriptorSet.h"
+#include "../../PortableTextureTransfer.h"
+#include "../../PortableResourceState.h"
 
 namespace Cacao
 {
@@ -72,7 +74,7 @@ namespace Cacao
         rpDesc.colorAttachmentCount = static_cast<uint32_t>(colorAttachments.size());
         rpDesc.colorAttachments = colorAttachments.data();
 
-        WGPURenderPassDepthStencilAttachment depthAtt = {};
+        WGPURenderPassDepthStencilAttachment depthAtt = WGPU_RENDER_PASS_DEPTH_STENCIL_ATTACHMENT_INIT;
         if (info.DepthAttachment)
         {
             auto* depthTex = static_cast<WGPUTextureImpl*>(info.DepthAttachment->Texture.get());
@@ -85,6 +87,13 @@ namespace Cacao
             depthAtt.depthStoreOp = (info.DepthAttachment->StoreOp == AttachmentStoreOp::Store)
                 ? WGPUStoreOp_Store : WGPUStoreOp_Discard;
             depthAtt.depthClearValue = info.DepthAttachment->ClearDepthStencil.Depth;
+            if(info.StencilAttachment){
+                if(info.StencilAttachment->Texture!=info.DepthAttachment->Texture)
+                    throw std::invalid_argument("WebGPU depth and stencil must be from the same attachment");
+                depthAtt.stencilLoadOp=info.StencilAttachment->LoadOp==AttachmentLoadOp::Clear?WGPULoadOp_Clear:WGPULoadOp_Load;
+                depthAtt.stencilStoreOp=info.StencilAttachment->StoreOp==AttachmentStoreOp::Store?WGPUStoreOp_Store:WGPUStoreOp_Discard;
+                depthAtt.stencilClearValue=info.StencilAttachment->ClearDepthStencil.Stencil;
+            }
             rpDesc.depthStencilAttachment = &depthAtt;
         }
 
@@ -137,8 +146,10 @@ namespace Cacao
 
     void WGPUCommandBufferEncoder::BindVertexBuffer(uint32_t binding, const Ref<Buffer>& buffer, uint64_t offset)
     {
-        if (!m_renderPass) return;
-        auto* buf = static_cast<WGPUBufferImpl*>(buffer.get());
+        auto buf = std::dynamic_pointer_cast<WGPUBufferImpl>(buffer);
+        if (!m_renderPass || !buf || !(buffer->GetUsage() & BufferUsageFlags::VertexBuffer) ||
+            offset >= buffer->GetSize() || offset % 4)
+            throw std::invalid_argument("WebGPU invalid vertex buffer, offset or render pass");
         wgpuRenderPassEncoderSetVertexBuffer(m_renderPass, binding,
             buf->GetNativeBuffer(), offset, buf->GetSize() - offset);
     }
@@ -169,13 +180,13 @@ namespace Cacao
     void WGPUCommandBufferEncoder::PushConstants(const Ref<GraphicsPipeline>&, ShaderStage,
                                                   uint32_t, uint32_t, const void*)
     {
-        // WebGPU has no push constants; emulate via uniform buffer
+        throw std::invalid_argument("WebGPU has no native push constants; use a uniform buffer");
     }
 
     void WGPUCommandBufferEncoder::ComputePushConstants(const Ref<ComputePipeline>&, ShaderStage,
                                                          uint32_t, uint32_t, const void*)
     {
-        // WebGPU has no push constants
+        throw std::invalid_argument("WebGPU has no native push constants; use a uniform buffer");
     }
 
     void WGPUCommandBufferEncoder::Draw(uint32_t vertexCount, uint32_t instanceCount,
@@ -231,31 +242,47 @@ namespace Cacao
     }
 
     void WGPUCommandBufferEncoder::CopyBufferToImage(const Ref<Buffer>& src, const Ref<Texture>& dst,
-                                                      ResourceState dstState, std::span<const BufferImageCopy> regions)
+        ResourceState dstState, std::span<const BufferImageCopy> regions)
     {
-        if (!m_encoder) return;
-        auto* srcBuf = static_cast<WGPUBufferImpl*>(src.get());
-        auto* dstTex = static_cast<WGPUTextureImpl*>(dst.get());
-
-        for (auto& region : regions)
+        auto sb=std::dynamic_pointer_cast<WGPUBufferImpl>(src);
+        auto tx=std::dynamic_pointer_cast<WGPUTextureImpl>(dst);
+        if (!m_encoder || !sb || !tx) throw std::invalid_argument("WebGPU texture upload requires valid buffers and recording");
+        using namespace PortableTextureTransfer;
+        for(const auto& r:regions)
         {
-            WGPUTexelCopyBufferInfo srcCopy = {};
-            srcCopy.buffer = srcBuf->GetNativeBuffer();
-            srcCopy.layout.offset = region.BufferOffset;
-            srcCopy.layout.bytesPerRow = region.BufferRowLength > 0 ? region.BufferRowLength * 4 : region.ImageExtentWidth * 4;
-            srcCopy.layout.rowsPerImage = region.BufferImageHeight > 0 ? region.BufferImageHeight : region.ImageExtentHeight;
-
-            WGPUTexelCopyTextureInfo dstCopy = {};
-            dstCopy.texture = dstTex->GetNativeTexture();
-            dstCopy.mipLevel = region.ImageSubresource.MipLevel;
-            dstCopy.origin = {
-                static_cast<uint32_t>(region.ImageOffsetX),
-                static_cast<uint32_t>(region.ImageOffsetY),
-                static_cast<uint32_t>(region.ImageOffsetZ)
-            };
-
-            WGPUExtent3D extent = {region.ImageExtentWidth, region.ImageExtentHeight, region.ImageExtentDepth};
-            wgpuCommandEncoderCopyBufferToTexture(m_encoder, &srcCopy, &dstCopy, &extent);
+            auto l=Validate(*src,*dst,r);
+            const auto aligned=Align(l.rowBytes,256);
+            if(aligned>UINT32_MAX) throw std::invalid_argument("WebGPU transfer row too large");
+            const auto slices=Mul(l.layers,l.depth);
+            const bool direct=l.rowStride%256==0 && r.BufferOffset%4==0 && l.rowStride<=UINT32_MAX;
+            ::WGPUBuffer source=sb->GetNativeBuffer(), scratch=nullptr;
+            uint64_t offset=r.BufferOffset;
+            uint32_t pitch=static_cast<uint32_t>(direct?l.rowStride:aligned);
+            uint32_t rows=direct?(r.BufferImageHeight?r.BufferImageHeight:r.ImageExtentHeight):r.ImageExtentHeight;
+            if(!direct)
+            {
+                if (r.BufferOffset%4 || l.rowStride%4 || l.rowBytes%4)
+                    throw std::invalid_argument("WebGPU non-4-byte texture transfer rows require an aligned staging buffer");
+                WGPUBufferDescriptor desc=WGPU_BUFFER_DESCRIPTOR_INIT;
+                const auto sliceBytes=Mul(aligned,r.ImageExtentHeight);
+                desc.size=Mul(sliceBytes,slices);desc.usage=WGPUBufferUsage_CopySrc|WGPUBufferUsage_CopyDst;
+                scratch=wgpuDeviceCreateBuffer(m_wgpuDevice,&desc);
+                if(!scratch) throw std::runtime_error("WebGPU texture repack allocation failed");
+                for(uint64_t z=0;z<slices;++z)
+                    for(uint32_t y=0;y<r.ImageExtentHeight;++y)
+                        wgpuCommandEncoderCopyBufferToBuffer(m_encoder,source,offset+z*l.sliceStride+y*l.rowStride,
+                            scratch,z*sliceBytes+y*aligned,l.rowBytes);
+                source=scratch;offset=0;
+            }
+            WGPUTexelCopyBufferInfo srcCopy=WGPU_TEXEL_COPY_BUFFER_INFO_INIT;srcCopy.buffer=source;
+            srcCopy.layout.offset=offset;srcCopy.layout.bytesPerRow=pitch;srcCopy.layout.rowsPerImage=rows;
+            WGPUTexelCopyTextureInfo dstCopy=WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;dstCopy.texture=tx->GetNativeTexture();
+            dstCopy.mipLevel=r.ImageSubresource.MipLevel;
+            dstCopy.origin={static_cast<uint32_t>(r.ImageOffsetX),static_cast<uint32_t>(r.ImageOffsetY),
+                static_cast<uint32_t>(r.ImageOffsetZ)+r.ImageSubresource.BaseArrayLayer};
+            WGPUExtent3D extent{r.ImageExtentWidth,r.ImageExtentHeight,static_cast<uint32_t>(slices)};
+            wgpuCommandEncoderCopyBufferToTexture(m_encoder,&srcCopy,&dstCopy,&extent);
+            if(scratch) wgpuBufferRelease(scratch); // Commands hold native references.
         }
     }
 
@@ -285,8 +312,9 @@ namespace Cacao
                                                     std::span<const BufferBarrier>,
                                                     std::span<const TextureBarrier>) {}
 
-    void WGPUCommandBufferEncoder::TransitionImage(const Ref<Texture>&, ImageTransition,
-                                                    const ImageSubresourceRange&) {}
+    void WGPUCommandBufferEncoder::TransitionImage(const Ref<Texture>& tex,ImageTransition t,const ImageSubresourceRange&) {
+        if(auto native=std::dynamic_pointer_cast<WGPUTextureImpl>(tex))native->SetCurrentState(StateAfter(t));
+    }
 
     void WGPUCommandBufferEncoder::TransitionBuffer(const Ref<Buffer>&, BufferTransition, uint64_t, uint64_t) {}
 

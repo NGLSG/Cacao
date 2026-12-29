@@ -19,6 +19,9 @@ namespace Cacao
         uint32_t imageLayer = 0;
         GLenum imageAccess = GL_READ_WRITE;
         GLenum imageFormat = GL_RGBA8;
+        GLenum target=GL_TEXTURE_2D;
+        uint64_t offset=0,size=0;
+        Ref<void> owner;
     };
 
     class CACAO_API GLBindingGroup final : public DescriptorSet
@@ -32,6 +35,9 @@ namespace Cacao
                       uint32_t layer, GLenum access, GLenum format);
 
         void Bind(GLuint program) const;
+        void BindNonSampled(uint32_t set) const;
+        const GLBindingEntry* Find(uint32_t binding,GLBindingEntry::Type type) const;
+        void Store(GLBindingEntry entry);
 
         void WriteBuffer(const BufferWriteInfo& info) override;
         void WriteBuffers(const BufferWriteInfos& infos) override;

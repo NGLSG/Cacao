@@ -10,7 +10,10 @@ namespace Cacao
 
         D3D12_RESOURCE_DESC desc = {};
         desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-        desc.Width = info.Size;
+        if(!info.Size)throw std::invalid_argument("Cannot create zero-size buffer");
+        if((info.Usage&BufferUsageFlags::UniformBuffer) && info.Size>UINT64_MAX-255)
+            throw std::overflow_error("Uniform buffer alignment overflow");
+        desc.Width = (info.Usage&BufferUsageFlags::UniformBuffer)?((info.Size+255)&~255ull):info.Size;
         desc.Height = 1;
         desc.DepthOrArraySize = 1;
         desc.MipLevels = 1;

@@ -2,6 +2,7 @@
 #define CACAO_D3D12COMMANDBUFFERENCODER_H
 #include "D3D12Common.h"
 #include "CommandBufferEncoder.h"
+#include <array>
 
 namespace Cacao
 {
@@ -13,7 +14,12 @@ namespace Cacao
         Ref<Device> m_device;
         CommandBufferType m_type;
         bool m_isRecording = false;
-        class D3D12GraphicsPipeline* m_currentPipeline = nullptr;
+        Ref<class D3D12GraphicsPipeline> m_currentPipeline;
+        std::array<ID3D12DescriptorHeap*,2> m_boundDescriptorHeaps{};
+        void BindDescriptorHeaps(uint32_t firstSet,std::span<const Ref<DescriptorSet>> sets);
+        std::vector<ComPtr<ID3D12Resource>> m_transferScratch;
+        std::vector<std::pair<uint32_t, std::pair<Ref<Buffer>, uint64_t>>> m_vertexBuffers;
+        void ApplyVertexBuffer(uint32_t binding, const Ref<Buffer>& buffer, uint64_t offset);
 
         friend class D3D12Device;
         friend class D3D12Queue;

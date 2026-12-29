@@ -1,5 +1,6 @@
 #include "Impls/D3D12/D3D12Device.h"
 #include "Impls/D3D12/D3D12Adapter.h"
+#include "Impls/D3D12/D3D12Instance.h"
 #include "Impls/D3D12/D3D12Queue.h"
 #include "Impls/D3D12/D3D12Buffer.h"
 #include "Impls/D3D12/D3D12Texture.h"
@@ -28,9 +29,9 @@ namespace Cacao
     {
         auto d3dAdapter = std::dynamic_pointer_cast<D3D12Adapter>(adapter);
 
-        ComPtr<ID3D12Debug> debugController;
-        if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debugController))))
-            debugController->EnableDebugLayer();
+        // Enabling the global D3D12 debug layer after a device exists removes
+        // live devices. Instance initialization handles this exactly once.
+        D3D12Instance::BeginDeviceCreation();
 
         HRESULT hr = D3D12CreateDevice(d3dAdapter->GetHandle(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&m_device));
         if (FAILED(hr))
@@ -72,6 +73,8 @@ namespace Cacao
 
     D3D12Device::~D3D12Device()
     {
+        for(auto& entry:m_queueCache)if(entry.second)try{entry.second->WaitIdle();}catch(...){}
+        m_queueCache.clear();
         SavePipelineLibrary();
         m_threadCommandData.clear();
         if (m_allocator) { m_allocator->Release(); m_allocator = nullptr; }
@@ -145,8 +148,11 @@ namespace Cacao
 
         createHeap(D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 256, false, m_rtvHeap);
         createHeap(D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 64, false, m_dsvHeap);
-        createHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 65536, true, m_cbvSrvUavHeap);
-        createHeap(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, 2048, true, m_samplerHeap);
+        // Texture views live in a CPU-readable staging heap. D3D12 explicitly
+        // forbids reading a shader-visible heap as CopyDescriptorsSimple source.
+        // Per-descriptor-set and bindless pools allocate their own GPU-visible heaps.
+        createHeap(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 65536, false, m_cbvSrvUavHeap);
+        createHeap(D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, 2048, false, m_samplerHeap);
 
         auto initPool = [](DescriptorPoolAllocator& pool, ComPtr<ID3D12DescriptorHeap>& heap,
                            uint32_t descSize, uint32_t capacity) {

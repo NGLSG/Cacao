@@ -41,7 +41,7 @@ namespace Cacao
 
     Ref<Swapchain> GLDevice::CreateSwapchain(const SwapchainCreateInfo& createInfo)
     {
-        return GLSwapchain::Create(createInfo);
+        return GLSwapchain::Create(shared_from_this(),createInfo);
     }
 
     std::vector<uint32_t> GLDevice::GetAllQueueFamilyIndices() const { return {0}; }

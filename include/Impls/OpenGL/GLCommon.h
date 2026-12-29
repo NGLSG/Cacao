@@ -10,6 +10,8 @@
 
 #include <Core.h>
 #include <Barrier.h>
+#include <Pipeline.h>
+#include <stdexcept>
 
 namespace Cacao
 {
@@ -53,16 +55,65 @@ namespace Cacao
         return GL_DYNAMIC_DRAW;
     }
 
-    inline GLenum PrimitiveTopologyToGL(uint32_t topology)
+    inline GLenum PrimitiveTopologyToGL(PrimitiveTopology topology)
     {
         switch (topology)
         {
-        case 0:  return GL_TRIANGLES;
-        case 1:  return GL_TRIANGLE_STRIP;
-        case 2:  return GL_LINES;
-        case 3:  return GL_LINE_STRIP;
-        case 4:  return GL_POINTS;
-        default: return GL_TRIANGLES;
+        case PrimitiveTopology::PointList: return GL_POINTS;
+        case PrimitiveTopology::LineList: return GL_LINES;
+        case PrimitiveTopology::LineStrip: return GL_LINE_STRIP;
+        case PrimitiveTopology::TriangleList: return GL_TRIANGLES;
+        case PrimitiveTopology::TriangleStrip: return GL_TRIANGLE_STRIP;
+        case PrimitiveTopology::TriangleFan: return GL_TRIANGLE_FAN;
+        default: throw std::invalid_argument("OpenGL patch topology is not implemented");
+        }
+    }
+    struct GLVertexFormat { GLint components; GLenum type; GLboolean normalized; bool integer; };
+    inline GLVertexFormat VertexFormatToGL(Format format)
+    {
+        switch (format)
+        {
+        case Format::R8_UNORM: return {1, GL_UNSIGNED_BYTE, GL_TRUE, false};
+        case Format::R8_SNORM: return {1, GL_BYTE, GL_TRUE, false};
+        case Format::R8_UINT: return {1, GL_UNSIGNED_BYTE, GL_FALSE, true};
+        case Format::R8_SINT: return {1, GL_BYTE, GL_FALSE, true};
+        case Format::R16_UNORM: return {1, GL_UNSIGNED_SHORT, GL_TRUE, false};
+        case Format::R16_SNORM: return {1, GL_SHORT, GL_TRUE, false};
+        case Format::R16_UINT: return {1, GL_UNSIGNED_SHORT, GL_FALSE, true};
+        case Format::R16_SINT: return {1, GL_SHORT, GL_FALSE, true};
+        case Format::R16_FLOAT: return {1, GL_HALF_FLOAT, GL_FALSE, false};
+        case Format::R32_UINT: return {1, GL_UNSIGNED_INT, GL_FALSE, true};
+        case Format::R32_SINT: return {1, GL_INT, GL_FALSE, true};
+        case Format::R32_FLOAT: return {1, GL_FLOAT, GL_FALSE, false};
+        case Format::RG8_UNORM: return {2, GL_UNSIGNED_BYTE, GL_TRUE, false};
+        case Format::RG8_SNORM: return {2, GL_BYTE, GL_TRUE, false};
+        case Format::RG8_UINT: return {2, GL_UNSIGNED_BYTE, GL_FALSE, true};
+        case Format::RG8_SINT: return {2, GL_BYTE, GL_FALSE, true};
+        case Format::RG16_UNORM: return {2, GL_UNSIGNED_SHORT, GL_TRUE, false};
+        case Format::RG16_SNORM: return {2, GL_SHORT, GL_TRUE, false};
+        case Format::RG16_UINT: return {2, GL_UNSIGNED_SHORT, GL_FALSE, true};
+        case Format::RG16_SINT: return {2, GL_SHORT, GL_FALSE, true};
+        case Format::RG16_FLOAT: return {2, GL_HALF_FLOAT, GL_FALSE, false};
+        case Format::RG32_UINT: return {2, GL_UNSIGNED_INT, GL_FALSE, true};
+        case Format::RG32_SINT: return {2, GL_INT, GL_FALSE, true};
+        case Format::RG32_FLOAT: return {2, GL_FLOAT, GL_FALSE, false};
+        case Format::RGB32_UINT: return {3, GL_UNSIGNED_INT, GL_FALSE, true};
+        case Format::RGB32_SINT: return {3, GL_INT, GL_FALSE, true};
+        case Format::RGB32_FLOAT: return {3, GL_FLOAT, GL_FALSE, false};
+        case Format::RGBA8_UNORM: return {4, GL_UNSIGNED_BYTE, GL_TRUE, false};
+        case Format::RGBA8_SNORM: return {4, GL_BYTE, GL_TRUE, false};
+        case Format::RGBA8_UINT: return {4, GL_UNSIGNED_BYTE, GL_FALSE, true};
+        case Format::RGBA8_SINT: return {4, GL_BYTE, GL_FALSE, true};
+        case Format::RGBA16_UNORM: return {4, GL_UNSIGNED_SHORT, GL_TRUE, false};
+        case Format::RGBA16_SNORM: return {4, GL_SHORT, GL_TRUE, false};
+        case Format::RGBA16_UINT: return {4, GL_UNSIGNED_SHORT, GL_FALSE, true};
+        case Format::RGBA16_SINT: return {4, GL_SHORT, GL_FALSE, true};
+        case Format::RGBA16_FLOAT: return {4, GL_HALF_FLOAT, GL_FALSE, false};
+        case Format::RGBA32_UINT: return {4, GL_UNSIGNED_INT, GL_FALSE, true};
+        case Format::RGBA32_SINT: return {4, GL_INT, GL_FALSE, true};
+        case Format::RGBA32_FLOAT: return {4, GL_FLOAT, GL_FALSE, false};
+        case Format::RGB10A2_UNORM: return {4, GL_UNSIGNED_INT_2_10_10_10_REV, GL_TRUE, false};
+        default: throw std::invalid_argument("OpenGL unsupported vertex input format");
         }
     }
 

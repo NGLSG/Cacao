@@ -9,6 +9,7 @@
 #include "Impls/D3D11/D3D11BindingGroup.h"
 #include "Impls/D3D11/D3D11Sampler.h"
 #include "Impls/D3D11/D3D11Synchronization.h"
+#include "PipelineLayout.h"
 
 namespace Cacao
 {
@@ -147,7 +148,14 @@ namespace Cacao
 
     Ref<PipelineLayout> D3D11Device::CreatePipelineLayout(const PipelineLayoutCreateInfo& info)
     {
-        return nullptr; // DX11 doesn't have pipeline layouts
+        // D3D11 has implicit native register binding rather than a root signature, but
+        // the Cacao logical layout is still part of pipeline ownership and validation.
+        struct LogicalLayout final : PipelineLayout
+        {
+            explicit LogicalLayout(const PipelineLayoutCreateInfo& value) : info(value) {}
+            PipelineLayoutCreateInfo info;
+        };
+        return CreateRef<LogicalLayout>(info);
     }
 
     Ref<PipelineCache> D3D11Device::CreatePipelineCache(std::span<const uint8_t> initialData)

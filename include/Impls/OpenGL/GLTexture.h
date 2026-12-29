@@ -40,6 +40,7 @@ namespace Cacao
         SampleCount GetSampleCount() const override;
         TextureUsageFlags GetUsage() const override;
         ResourceState GetCurrentState() const override;
+        void SetCurrentState(ResourceState state){m_currentState=state;}
         Ref<CacaoTextureView> CreateView(const TextureViewDesc& desc) override;
         Ref<CacaoTextureView> GetDefaultView() override;
         void CreateDefaultViewIfNeeded() override;
@@ -56,6 +57,7 @@ namespace Cacao
         GLenum m_target = GL_TEXTURE_2D;
         Ref<Device> m_device;
         TextureCreateInfo m_createInfo;
+        ResourceState m_currentState=ResourceState::Undefined;
         Ref<GLTextureView> m_defaultView;
     };
 }

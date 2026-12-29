@@ -84,26 +84,48 @@ namespace Cacao
     {
         switch (format)
         {
-        case Format::R32_FLOAT:      return WGPUVertexFormat_Float32;
-        case Format::RG32_FLOAT:     return WGPUVertexFormat_Float32x2;
-        case Format::RGB32_FLOAT:    return WGPUVertexFormat_Float32x3;
-        case Format::RGBA32_FLOAT:   return WGPUVertexFormat_Float32x4;
-        case Format::R32_UINT:       return WGPUVertexFormat_Uint32;
-        case Format::RG32_UINT:      return WGPUVertexFormat_Uint32x2;
-        case Format::RGB32_UINT:     return WGPUVertexFormat_Uint32x3;
-        case Format::RGBA32_UINT:    return WGPUVertexFormat_Uint32x4;
-        case Format::R32_SINT:       return WGPUVertexFormat_Sint32;
-        case Format::RG32_SINT:      return WGPUVertexFormat_Sint32x2;
-        case Format::RGB32_SINT:     return WGPUVertexFormat_Sint32x3;
-        case Format::RGBA32_SINT:    return WGPUVertexFormat_Sint32x4;
-        case Format::R16_FLOAT:      return WGPUVertexFormat_Float16x2;
-        case Format::RG16_FLOAT:     return WGPUVertexFormat_Float16x2;
-        case Format::RGBA16_FLOAT:   return WGPUVertexFormat_Float16x4;
-        case Format::R8_UNORM:       return WGPUVertexFormat_Unorm8x2;
-        case Format::RGBA8_UNORM:    return WGPUVertexFormat_Unorm8x4;
-        case Format::R8_SNORM:       return WGPUVertexFormat_Snorm8x2;
-        case Format::RGBA8_SNORM:    return WGPUVertexFormat_Snorm8x4;
-        default:                     return WGPUVertexFormat_Float32x4;
+        case Format::R8_UINT: return WGPUVertexFormat_Uint8;
+        case Format::R8_SINT: return WGPUVertexFormat_Sint8;
+        case Format::R8_UNORM: return WGPUVertexFormat_Unorm8;
+        case Format::R8_SNORM: return WGPUVertexFormat_Snorm8;
+        case Format::R16_UINT: return WGPUVertexFormat_Uint16;
+        case Format::R16_SINT: return WGPUVertexFormat_Sint16;
+        case Format::R16_UNORM: return WGPUVertexFormat_Unorm16;
+        case Format::R16_SNORM: return WGPUVertexFormat_Snorm16;
+        case Format::R16_FLOAT: return WGPUVertexFormat_Float16;
+        case Format::R32_UINT: return WGPUVertexFormat_Uint32;
+        case Format::R32_SINT: return WGPUVertexFormat_Sint32;
+        case Format::R32_FLOAT: return WGPUVertexFormat_Float32;
+        case Format::RG8_UINT: return WGPUVertexFormat_Uint8x2;
+        case Format::RG8_SINT: return WGPUVertexFormat_Sint8x2;
+        case Format::RG8_UNORM: return WGPUVertexFormat_Unorm8x2;
+        case Format::RG8_SNORM: return WGPUVertexFormat_Snorm8x2;
+        case Format::RG16_UINT: return WGPUVertexFormat_Uint16x2;
+        case Format::RG16_SINT: return WGPUVertexFormat_Sint16x2;
+        case Format::RG16_UNORM: return WGPUVertexFormat_Unorm16x2;
+        case Format::RG16_SNORM: return WGPUVertexFormat_Snorm16x2;
+        case Format::RG16_FLOAT: return WGPUVertexFormat_Float16x2;
+        case Format::RG32_UINT: return WGPUVertexFormat_Uint32x2;
+        case Format::RG32_SINT: return WGPUVertexFormat_Sint32x2;
+        case Format::RG32_FLOAT: return WGPUVertexFormat_Float32x2;
+        case Format::RGBA8_UINT: return WGPUVertexFormat_Uint8x4;
+        case Format::RGBA8_SINT: return WGPUVertexFormat_Sint8x4;
+        case Format::RGBA8_UNORM: return WGPUVertexFormat_Unorm8x4;
+        case Format::RGBA8_SNORM: return WGPUVertexFormat_Snorm8x4;
+        case Format::RGBA16_UINT: return WGPUVertexFormat_Uint16x4;
+        case Format::RGBA16_SINT: return WGPUVertexFormat_Sint16x4;
+        case Format::RGBA16_UNORM: return WGPUVertexFormat_Unorm16x4;
+        case Format::RGBA16_SNORM: return WGPUVertexFormat_Snorm16x4;
+        case Format::RGBA16_FLOAT: return WGPUVertexFormat_Float16x4;
+        case Format::RGBA32_UINT: return WGPUVertexFormat_Uint32x4;
+        case Format::RGBA32_SINT: return WGPUVertexFormat_Sint32x4;
+        case Format::RGBA32_FLOAT: return WGPUVertexFormat_Float32x4;
+        case Format::RGB32_FLOAT: return WGPUVertexFormat_Float32x3;
+        case Format::RGB32_UINT: return WGPUVertexFormat_Uint32x3;
+        case Format::RGB32_SINT: return WGPUVertexFormat_Sint32x3;
+        case Format::RGB10A2_UNORM: return WGPUVertexFormat_Unorm10_10_10_2;
+        case Format::BGRA8_UNORM: return WGPUVertexFormat_Unorm8x4BGRA;
+        default: return static_cast<WGPUVertexFormat>(0);
         }
     }
 

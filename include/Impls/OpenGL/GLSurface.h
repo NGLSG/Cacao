@@ -32,6 +32,7 @@ namespace Cacao
 
         void MakeCurrent();
         void SwapBuffers();
+        bool SetPresentMode(PresentMode mode);
         void* GetNativeHDC() const {
 #ifdef _WIN32
             return m_hdc;
@@ -50,6 +51,8 @@ namespace Cacao
         EGLDisplay m_display = EGL_NO_DISPLAY;
         EGLContext m_context = EGL_NO_CONTEXT;
         EGLSurface m_surface = EGL_NO_SURFACE;
+        EGLint m_minSwapInterval = 1;
+        EGLint m_maxSwapInterval = 1;
         void DestroyEgl() noexcept;
 #endif
     };

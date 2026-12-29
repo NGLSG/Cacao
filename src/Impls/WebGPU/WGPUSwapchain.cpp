@@ -15,7 +15,7 @@ namespace Cacao
         if (!m_device)
             throw std::runtime_error("WGPUSwapchain requires a WGPUDevice");
 
-        m_imageCount = std::max(info.MinImageCount, 2u);
+        m_imageCount = 1; // The native API exposes one acquired drawable, not a bank of addressable images.
 
         auto surface = std::dynamic_pointer_cast<WGPUSurfaceImpl>(info.CompatibleSurface);
         if (!surface || !surface->GetNativeSurface())
@@ -37,11 +37,19 @@ namespace Cacao
         if (info.Usage & SwapchainUsageFlags::TransferSrc)
             config.usage |= WGPUTextureUsage_CopySrc;
 
-        switch (info.PresentMode)
+        const auto modes = surface->GetSupportedPresentModes(m_device->GetParentAdapter());
+        if (std::find(modes.begin(), modes.end(), info.PresentMode) == modes.end())
+        {
+            if (std::find(modes.begin(), modes.end(), PresentMode::Fifo) == modes.end())
+                throw std::runtime_error("WebGPU surface reports no FIFO presentation mode");
+            m_createInfo.PresentMode = PresentMode::Fifo;
+        }
+        switch (m_createInfo.PresentMode)
         {
         case PresentMode::Immediate: config.presentMode = WGPUPresentMode_Immediate; break;
         case PresentMode::Mailbox:   config.presentMode = WGPUPresentMode_Mailbox; break;
         case PresentMode::Fifo:      config.presentMode = WGPUPresentMode_Fifo; break;
+        case PresentMode::FifoRelaxed: config.presentMode = WGPUPresentMode_FifoRelaxed; break;
         default:                     config.presentMode = WGPUPresentMode_Fifo; break;
         }
 
@@ -65,11 +73,7 @@ namespace Cacao
 
     Result WGPUSwapchain::AcquireNextImage(const Ref<Synchronization>& sync, int frameIndex, int& imageIndex)
     {
-        if (!m_surface)
-        {
-            imageIndex = 0;
-            return Result::Success;
-        }
+        if (!m_surface || m_currentBackBuffer) return Result::Error;
 
         WGPUSurfaceTexture surfaceTexture = {};
         wgpuSurfaceGetCurrentTexture(m_surface, &surfaceTexture);
@@ -84,6 +88,8 @@ namespace Cacao
             texCI.Height = m_createInfo.Extent.height;
             texCI.Format = m_createInfo.Format;
             texCI.Usage = TextureUsageFlags::ColorAttachment;
+            if(m_createInfo.Usage&SwapchainUsageFlags::TransferSrc)texCI.Usage|=TextureUsageFlags::TransferSrc;
+            if(m_createInfo.Usage&SwapchainUsageFlags::TransferDst)texCI.Usage|=TextureUsageFlags::TransferDst;
             m_currentBackBuffer = std::make_shared<WGPUTextureImpl>(surfaceTexture.texture, texCI);
             imageIndex = 0;
             return Result::Success;
@@ -101,15 +107,14 @@ namespace Cacao
 
     Result WGPUSwapchain::Present(const Ref<Queue>& queue, const Ref<Synchronization>& sync, uint32_t frameIndex)
     {
-        if (m_surface)
-            wgpuSurfacePresent(m_surface);
-
-        m_currentBackBuffer = nullptr;
+        if(!m_surface||!m_currentBackBuffer)return Result::Error;
+        wgpuSurfacePresent(m_surface);
+        m_currentBackBuffer.reset();
         return Result::Success;
     }
 
     Ref<Texture> WGPUSwapchain::GetBackBuffer(uint32_t index) const
     {
-        return m_currentBackBuffer;
+        return index==0?m_currentBackBuffer:nullptr;
     }
 }

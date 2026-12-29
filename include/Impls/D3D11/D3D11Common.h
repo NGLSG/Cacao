@@ -60,6 +60,36 @@ namespace Cacao
         case Format::BC5_UNORM:           return DXGI_FORMAT_BC5_UNORM;
         case Format::BC7_UNORM:           return DXGI_FORMAT_BC7_UNORM;
         case Format::BC7_SRGB:            return DXGI_FORMAT_BC7_UNORM_SRGB;
+        case Format::R8_SNORM: return DXGI_FORMAT_R8_SNORM;
+        case Format::R8_UINT: return DXGI_FORMAT_R8_UINT;
+        case Format::R8_SINT: return DXGI_FORMAT_R8_SINT;
+        case Format::RG8_SNORM: return DXGI_FORMAT_R8G8_SNORM;
+        case Format::RG8_UINT: return DXGI_FORMAT_R8G8_UINT;
+        case Format::RG8_SINT: return DXGI_FORMAT_R8G8_SINT;
+        case Format::RGBA8_SNORM: return DXGI_FORMAT_R8G8B8A8_SNORM;
+        case Format::RGBA8_UINT: return DXGI_FORMAT_R8G8B8A8_UINT;
+        case Format::RGBA8_SINT: return DXGI_FORMAT_R8G8B8A8_SINT;
+        case Format::R16_UNORM: return DXGI_FORMAT_R16_UNORM;
+        case Format::R16_SNORM: return DXGI_FORMAT_R16_SNORM;
+        case Format::R16_SINT: return DXGI_FORMAT_R16_SINT;
+        case Format::RG16_UNORM: return DXGI_FORMAT_R16G16_UNORM;
+        case Format::RG16_SNORM: return DXGI_FORMAT_R16G16_SNORM;
+        case Format::RG16_UINT: return DXGI_FORMAT_R16G16_UINT;
+        case Format::RG16_SINT: return DXGI_FORMAT_R16G16_SINT;
+        case Format::RGBA16_UNORM: return DXGI_FORMAT_R16G16B16A16_UNORM;
+        case Format::RGBA16_SNORM: return DXGI_FORMAT_R16G16B16A16_SNORM;
+        case Format::RGBA16_UINT: return DXGI_FORMAT_R16G16B16A16_UINT;
+        case Format::RGBA16_SINT: return DXGI_FORMAT_R16G16B16A16_SINT;
+        case Format::R32_SINT: return DXGI_FORMAT_R32_SINT;
+        case Format::RG32_UINT: return DXGI_FORMAT_R32G32_UINT;
+        case Format::RG32_SINT: return DXGI_FORMAT_R32G32_SINT;
+        case Format::RGB32_UINT: return DXGI_FORMAT_R32G32B32_UINT;
+        case Format::RGB32_SINT: return DXGI_FORMAT_R32G32B32_SINT;
+        case Format::RGBA32_UINT: return DXGI_FORMAT_R32G32B32A32_UINT;
+        case Format::RGBA32_SINT: return DXGI_FORMAT_R32G32B32A32_SINT;
+        case Format::RGB10A2_UNORM: return DXGI_FORMAT_R10G10B10A2_UNORM;
+        case Format::RGB10A2_UINT: return DXGI_FORMAT_R10G10B10A2_UINT;
+        case Format::RG11B10_FLOAT: return DXGI_FORMAT_R11G11B10_FLOAT;
         default:                          return DXGI_FORMAT_UNKNOWN;
         }
     }

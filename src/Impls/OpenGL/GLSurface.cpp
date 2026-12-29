@@ -26,7 +26,9 @@ namespace Cacao
         m_context = wglCreateContext(m_hdc);
         wglMakeCurrent(m_hdc, m_context);
 
-        gladLoadGL();
+        if (!gladLoadGL() || !glClipControl)
+            throw std::runtime_error("Cacao desktop GL requires OpenGL 4.5 clip control");
+        glClipControl(GL_UPPER_LEFT,GL_ZERO_TO_ONE);
 #elif defined(__ANDROID__) && defined(CACAO_GLES)
         m_window = static_cast<ANativeWindow*>(windowHandle.aNativeWindow);
         if (!m_window)
@@ -53,6 +55,8 @@ namespace Cacao
         EGLint configCount = 0;
         if (!eglChooseConfig(m_display, configAttributes, &config, 1, &configCount) || configCount < 1)
             fail("eglChooseConfig for ES3 window");
+        eglGetConfigAttrib(m_display, config, EGL_MIN_SWAP_INTERVAL, &m_minSwapInterval);
+        eglGetConfigAttrib(m_display, config, EGL_MAX_SWAP_INTERVAL, &m_maxSwapInterval);
         EGLint visualId = 0;
         eglGetConfigAttrib(m_display, config, EGL_NATIVE_VISUAL_ID, &visualId);
         if (ANativeWindow_setBuffersGeometry(m_window, 0, 0, visualId) != 0)
@@ -161,8 +165,37 @@ namespace Cacao
         return device->GetQueue(QueueType::Graphics, 0);
     }
 
+#ifdef _WIN32
+    using WglSwapInterval = BOOL (WINAPI*)(int);
+    static WglSwapInterval GetSwapIntervalProc()
+    {
+        const auto proc = wglGetProcAddress("wglSwapIntervalEXT");
+        const auto value = reinterpret_cast<intptr_t>(proc);
+        return value > 3 ? reinterpret_cast<WglSwapInterval>(proc) : nullptr;
+    }
+#endif
     std::vector<PresentMode> GLSurface::GetSupportedPresentModes(const Ref<Adapter>&)
     {
-        return {PresentMode::Fifo, PresentMode::Immediate};
+        MakeCurrent();
+#if defined(_WIN32)
+        if (GetSwapIntervalProc()) return {PresentMode::Fifo, PresentMode::Immediate};
+#elif defined(__ANDROID__) && defined(CACAO_GLES)
+        if (m_minSwapInterval == 0 && m_maxSwapInterval >= 1) return {PresentMode::Fifo, PresentMode::Immediate};
+#endif
+        return {PresentMode::Fifo};
+    }
+
+    bool GLSurface::SetPresentMode(PresentMode mode)
+    {
+        if (mode != PresentMode::Fifo && mode != PresentMode::Immediate) return false;
+        MakeCurrent();
+        const int interval = mode == PresentMode::Immediate ? 0 : 1;
+#ifdef _WIN32
+        if (const auto setter = GetSwapIntervalProc()) return setter(interval) == TRUE;
+#elif defined(__ANDROID__) && defined(CACAO_GLES)
+        if (interval >= m_minSwapInterval && interval <= m_maxSwapInterval)
+            return eglSwapInterval(m_display, interval) == EGL_TRUE;
+#endif
+        return mode == PresentMode::Fifo; // No unsynchronized mode can be promised.
     }
 }

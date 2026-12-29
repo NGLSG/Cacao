@@ -1,4 +1,5 @@
 #include "Impls/D3D11/D3D11Swapchain.h"
+#include "../DXGIPresentation.h"
 #include "Impls/D3D11/D3D11Device.h"
 #include "Impls/D3D11/D3D11Adapter.h"
 #include "Impls/D3D11/D3D11Instance.h"
@@ -20,7 +21,7 @@ namespace Cacao
         desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
         desc.BufferCount = m_imageCount;
         desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-        desc.Flags = DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH;
+
 
         HWND hwnd = nullptr;
         if (createInfo.CompatibleSurface)
@@ -56,6 +57,10 @@ namespace Cacao
                 return;
             }
 
+            const bool tearing = DXGIPresentation::SupportsTearing(factory.Get());
+            m_presentMode = DXGIPresentation::SelectMode(createInfo.PresentMode, tearing);
+            m_creationFlags = DXGIPresentation::CreationFlags(tearing);
+            desc.Flags = m_creationFlags;
             hr = factory->CreateSwapChainForHwnd(
                 m_device->GetNativeDevice(),
                 hwnd, &desc, nullptr, nullptr,
@@ -66,6 +71,7 @@ namespace Cacao
                         static_cast<unsigned long>(hr));
                 m_swapchain.Reset();
             }
+            else factory->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
         }
 
         if (m_swapchain) CreateBackBuffers();
@@ -86,7 +92,8 @@ namespace Cacao
     {
         if (!m_swapchain) return Result::Error;
         UINT syncInterval = (m_presentMode == PresentMode::Immediate) ? 0 : 1;
-        HRESULT hr = m_swapchain->Present(syncInterval, 0);
+        HRESULT hr = m_swapchain->Present(syncInterval,
+            DXGIPresentation::PresentFlags(m_swapchain.Get(), syncInterval, m_creationFlags));
         if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
         {
             HRESULT reason = m_device->GetNativeDevice()->GetDeviceRemovedReason();
@@ -106,6 +113,7 @@ namespace Cacao
 
     Result D3D11Swapchain::AcquireNextImage(const Ref<Synchronization>& sync, int idx, int& out)
     {
+        if (!m_swapchain) return Result::Error;
         out = 0;
         return Result::Success;
     }

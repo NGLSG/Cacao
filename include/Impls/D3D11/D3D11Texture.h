@@ -36,6 +36,7 @@ namespace Cacao
         SampleCount GetSampleCount() const override { return m_sampleCount; }
         TextureUsageFlags GetUsage() const override { return m_usage; }
         ResourceState GetCurrentState() const override { return m_currentState; }
+        void SetCurrentState(ResourceState state){m_currentState=state;}
         Ref<CacaoTextureView> CreateView(const TextureViewDesc& desc) override;
         Ref<CacaoTextureView> GetDefaultView() override;
         void CreateDefaultViewIfNeeded() override;

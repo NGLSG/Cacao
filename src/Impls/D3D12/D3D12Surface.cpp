@@ -1,4 +1,6 @@
 #include "Impls/D3D12/D3D12Surface.h"
+#include "Impls/D3D12/D3D12Adapter.h"
+#include "../DXGIPresentation.h"
 #include "Impls/D3D12/D3D12Instance.h"
 #include <Device.h>
 
@@ -37,6 +39,11 @@ namespace Cacao
 
     std::vector<PresentMode> D3D12Surface::GetSupportedPresentModes(const Ref<Adapter>& adapter)
     {
-        return {PresentMode::Immediate, PresentMode::Fifo, PresentMode::Mailbox};
+        auto native = std::dynamic_pointer_cast<D3D12Adapter>(adapter);
+        ComPtr<IDXGIFactory2> factory;
+        const bool available = native && native->GetHandle() &&
+            SUCCEEDED(native->GetHandle()->GetParent(IID_PPV_ARGS(&factory))) &&
+            DXGIPresentation::SupportsTearing(factory.Get());
+        return DXGIPresentation::SupportedModes(available);
     }
 }

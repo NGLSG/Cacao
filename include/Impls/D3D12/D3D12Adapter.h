@@ -19,6 +19,7 @@ namespace Cacao
         friend class D3D12Instance;
         friend class D3D12Device;
         friend class D3D12Swapchain;
+        friend class D3D12Surface;
         IDXGIAdapter4* GetHandle() const { return m_adapter.Get(); }
 
     public:

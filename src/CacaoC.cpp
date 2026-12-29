@@ -1114,6 +1114,24 @@ extern "C"
         });
     }
 
+    CACAO_C_API CacaoResult CACAO_CALL cacao_surface_get_supported_present_modes(CacaoSurface surface, CacaoAdapter adapter, uint32_t* out_modes, uint32_t* inout_count)
+    {
+        return guard([&]() -> CacaoResult {
+            if (!surface || !adapter) return null_handle("cacao_surface_get_supported_present_modes requires surface and adapter");
+            if (!inout_count) return invalid_argument("cacao_surface_get_supported_present_modes requires inout_count");
+            const auto modes = surface->value->GetSupportedPresentModes(adapter->value);
+            const auto required = static_cast<uint32_t>(modes.size());
+            if (!out_modes || *inout_count < required)
+            {
+                *inout_count = required;
+                return CACAO_ERROR_INSUFFICIENT_BUFFER;
+            }
+            for (uint32_t i = 0; i < required; ++i) out_modes[i] = static_cast<uint32_t>(modes[i]);
+            *inout_count = required;
+            return ok();
+        });
+    }
+
     CACAO_C_API void CACAO_CALL cacao_swapchain_release(CacaoSwapchain swapchain)
     {
         release(swapchain);
@@ -1177,6 +1195,16 @@ extern "C"
             if (!swapchain) return null_handle("cacao_swapchain_get_format requires swapchain");
             if (!out_format) return invalid_argument("cacao_swapchain_get_format requires out_format");
             *out_format = static_cast<uint32_t>(swapchain->value->GetFormat());
+            return ok();
+        });
+    }
+
+    CACAO_C_API CacaoResult CACAO_CALL cacao_swapchain_get_present_mode(CacaoSwapchain swapchain, uint32_t* out_mode)
+    {
+        return guard([&]() -> CacaoResult {
+            if (!swapchain) return null_handle("cacao_swapchain_get_present_mode requires swapchain");
+            if (!out_mode) return invalid_argument("cacao_swapchain_get_present_mode requires out_mode");
+            *out_mode = static_cast<uint32_t>(swapchain->value->GetPresentMode());
             return ok();
         });
     }

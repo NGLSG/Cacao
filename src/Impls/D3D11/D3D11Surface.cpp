@@ -1,4 +1,6 @@
 #include "Impls/D3D11/D3D11Surface.h"
+#include "Impls/D3D11/D3D11Adapter.h"
+#include "../DXGIPresentation.h"
 #include "Impls/D3D11/D3D11Instance.h"
 #include "Adapter.h"
 #include "Device.h"
@@ -35,7 +37,12 @@ namespace Cacao
 
     std::vector<PresentMode> D3D11Surface::GetSupportedPresentModes(const Ref<Adapter>& adapter)
     {
-        return {PresentMode::Immediate, PresentMode::Fifo};
+        auto native = std::dynamic_pointer_cast<D3D11Adapter>(adapter);
+        ComPtr<IDXGIFactory2> factory;
+        const bool available = native && native->GetNativeAdapter() &&
+            SUCCEEDED(native->GetNativeAdapter()->GetParent(IID_PPV_ARGS(&factory))) &&
+            DXGIPresentation::SupportsTearing(factory.Get());
+        return DXGIPresentation::SupportedModes(available);
     }
 
     Ref<Queue> D3D11Surface::GetPresentQueue(const Ref<Device>& device)

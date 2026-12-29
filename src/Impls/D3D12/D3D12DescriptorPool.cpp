@@ -123,8 +123,7 @@ namespace Cacao
             cbvGpu, cbvCpu, cbvSrvUavCount, m_cbvSrvUavDescriptorSize,
             sampGpu, sampCpu, samplerCount, m_samplerDescriptorSize,
             std::move(bindingMap),
-            cbvSrvUavCount > 0 ? m_cbvSrvUavHeap.Get() : nullptr,
-            samplerCount > 0 ? m_samplerHeap.Get() : nullptr);
+            m_cbvSrvUavHeap.Get(), m_samplerHeap.Get());
     }
 
     void D3D12DescriptorPool::Reset()

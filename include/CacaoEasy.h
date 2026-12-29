@@ -2,6 +2,7 @@
 #define CACAO_EASY_H
 
 #include <cstring>
+#include <algorithm>
 #include <stdexcept>
 #include "Cacao.hpp"
 
@@ -31,6 +32,7 @@ namespace Cacao
         Ref<Surface> surface;
         Ref<Swapchain> swapchain;
         Ref<Queue> graphicsQueue;
+        Ref<Queue> presentQueue;
         Ref<Synchronization> sync;
         Ref<ShaderCompiler> compiler;
         DeviceLimits limits;
@@ -38,6 +40,22 @@ namespace Cacao
         uint32_t frameIndex = 0;
         uint32_t imageIndex = 0;
         uint32_t framesInFlight = 2;
+
+        /**
+         * @brief 等待帧渲染及随后排入队列的呈现操作。
+         * @brief Waits for both frame rendering and subsequently queued presentation.
+         */
+        void WaitIdle()
+        {
+            if(graphicsQueue)graphicsQueue->WaitIdle();
+            if(presentQueue&&presentQueue!=graphicsQueue)presentQueue->WaitIdle();
+        }
+        ~EasyContext()
+        {
+            // Render-fence completion alone does not prove presentation is
+            // finished. Keep the swapchain and its images live until queues drain.
+            try{WaitIdle();}catch(...){}
+        }
 
         /**
          * @brief 按配置创建实例、设备、表面、交换链和着色器编译器。
@@ -56,18 +74,32 @@ namespace Cacao
             if (adapters.empty())
                 throw std::runtime_error("No GPU adapters found");
             ctx->adapter = adapters[0];
+            ctx->surface = ctx->instance->CreateSurface(config.windowHandle);
             ctx->limits = ctx->adapter->QueryLimits();
 
             DeviceCreateInfo dci;
             dci.QueueRequests = {{QueueType::Graphics, 1, 1.0f}};
+            dci.CompatibleSurface = ctx->surface;
             ctx->device = ctx->adapter->CreateDevice(dci);
 
-            ctx->surface = ctx->instance->CreateSurface(config.windowHandle);
-
+            const auto modes = ctx->surface->GetSupportedPresentModes(ctx->adapter);
+            auto hasMode = [&](PresentMode mode) {
+                return std::find(modes.begin(), modes.end(), mode) != modes.end();
+            };
+            const auto mode = config.vsync ? PresentMode::Fifo :
+                (hasMode(PresentMode::Immediate) ? PresentMode::Immediate :
+                    (hasMode(PresentMode::Mailbox) ? PresentMode::Mailbox : PresentMode::Fifo));
+            const auto formats=ctx->surface->GetSupportedFormats(ctx->adapter);
+            auto chosen=std::find_if(formats.begin(),formats.end(),[](const auto& f){
+                return f.format==Format::BGRA8_UNORM && f.colorSpace==ColorSpace::SRGB_NONLINEAR;});
+            if(chosen==formats.end())chosen=std::find_if(formats.begin(),formats.end(),[](const auto& f){
+                return f.format==Format::RGBA8_UNORM && f.colorSpace==ColorSpace::SRGB_NONLINEAR;});
+            if(chosen==formats.end())throw std::runtime_error("No common non-sRGB BGRA8/RGBA8 presentable format");
             auto scInfo = SwapchainBuilder()
                 .SetExtent(config.width, config.height)
-                .SetFormat(Format::BGRA8_UNORM)
-                .SetPresentMode(config.vsync ? PresentMode::Fifo : PresentMode::Mailbox)
+                .SetFormat(chosen->format)
+                .SetColorSpace(chosen->colorSpace)
+                .SetPresentMode(mode)
                 .SetSurface(ctx->surface)
                 .Build();
             ctx->swapchain = ctx->device->CreateSwapchain(scInfo);
@@ -76,8 +108,9 @@ namespace Cacao
             ctx->framesInFlight = count > 1 ? count - 1 : 1;
             ctx->sync = ctx->device->CreateSynchronization(ctx->framesInFlight);
             ctx->graphicsQueue = ctx->device->GetQueue(QueueType::Graphics, 0);
+            ctx->presentQueue = ctx->surface->GetPresentQueue(ctx->device);
 
-            ctx->compiler = ShaderCompiler::Create(ctx->instance->GetType());
+            ctx->compiler = ctx->instance->CreateShaderCompiler();
 
             return ctx;
         }
@@ -109,7 +142,7 @@ namespace Cacao
         {
             cmd->End();
             graphicsQueue->Submit(cmd, sync, frameIndex);
-            const auto status = swapchain->Present(graphicsQueue, sync, frameIndex);
+            const auto status = swapchain->Present(presentQueue ? presentQueue : graphicsQueue, sync, frameIndex);
             if (status != Result::Success && status != Result::Suboptimal)
                 throw std::runtime_error("Cannot present swapchain image");
             frameIndex = (frameIndex + 1) % framesInFlight;
@@ -143,7 +176,9 @@ namespace Cacao
             if (data)
             {
                 void* mapped = buf->Map();
-                std::memcpy(mapped, data, size);
+                if(!mapped)throw std::runtime_error("Could not map upload buffer");
+                std::memcpy(mapped,data,size);
+                buf->Flush(0,size);
                 buf->Unmap();
             }
             return buf;
@@ -164,7 +199,9 @@ namespace Cacao
             if (data)
             {
                 void* mapped = buf->Map();
-                std::memcpy(mapped, data, size);
+                if(!mapped)throw std::runtime_error("Could not map upload buffer");
+                std::memcpy(mapped,data,size);
+                buf->Flush(0,size);
                 buf->Unmap();
             }
             return buf;
@@ -185,7 +222,9 @@ namespace Cacao
             if (data)
             {
                 void* mapped = buf->Map();
-                std::memcpy(mapped, data, size);
+                if(!mapped)throw std::runtime_error("Could not map upload buffer");
+                std::memcpy(mapped,data,size);
+                buf->Flush(0,size);
                 buf->Unmap();
             }
             return buf;
@@ -237,11 +276,13 @@ namespace Cacao
 
             DescriptorPoolCreateInfo poolInfo;
             poolInfo.MaxSets = framesInFlight * 2;
+            for(const auto& binding:bindings)poolInfo.PoolSizes.push_back({binding.Type,binding.Count*poolInfo.MaxSets});
             qp.descriptorPool = device->CreateDescriptorPool(poolInfo);
 
             auto pipeInfo = GraphicsPipelineBuilder()
                 .SetShaders({vs, fs})
                 .AddColorFormat(swapchain->GetFormat())
+                .SetDepthTest(false,false)
                 .SetLayout(qp.layout)
                 .Build();
             qp.pipeline = device->CreateGraphicsPipeline(pipeInfo);
@@ -257,7 +298,8 @@ namespace Cacao
                                      float r = 0.1f, float g = 0.1f, float b = 0.1f, float a = 1.0f)
         {
             auto backBuffer = swapchain->GetBackBuffer(imageIndex);
-            cmd->TransitionImage(backBuffer, ImageTransition::UndefinedToColorAttachment);
+            if(!backBuffer)throw std::runtime_error("Backend returned no acquired backbuffer");
+            cmd->TransitionImage(backBuffer,backBuffer->GetCurrentState()==ResourceState::Present?ImageTransition::PresentToColorAttachment:ImageTransition::UndefinedToColorAttachment);
 
             RenderingInfo ri;
             ri.RenderArea = {0, 0, swapchain->GetExtent().width, swapchain->GetExtent().height};

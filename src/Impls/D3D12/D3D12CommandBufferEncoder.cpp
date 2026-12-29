@@ -10,6 +10,7 @@
 #include "Impls/D3D12/D3D12PipelineLayout.h"
 #include "Impls/D3D12/D3D12RayTracingPipeline.h"
 #include <vector>
+#include "../../PortableTextureTransfer.h"
 #ifdef USE_PIX
 #include <pix3.h>
 #endif
@@ -48,6 +49,10 @@ namespace Cacao
         {
             CACAO_D3D12_CHECK(m_allocator->Reset());
             CACAO_D3D12_CHECK(m_commandList->Reset(m_allocator.Get(), nullptr));
+            m_transferScratch.clear();
+            m_boundDescriptorHeaps={};
+            m_currentPipeline.reset();
+            m_vertexBuffers.clear();
             m_isRecording = true;
         }
     }
@@ -137,12 +142,14 @@ namespace Cacao
             fprintf(stderr, "D3D12: BindGraphicsPipeline: PSO is null!\n");
             return;
         }
-        m_currentPipeline = d3dPipeline;
+        m_currentPipeline = std::static_pointer_cast<D3D12GraphicsPipeline>(pipeline);
         m_commandList->SetPipelineState(d3dPipeline->GetHandle());
         if (d3dPipeline->GetRootSignature())
             m_commandList->SetGraphicsRootSignature(d3dPipeline->GetRootSignature());
         m_commandList->IASetPrimitiveTopology(d3dPipeline->GetTopology());
         m_commandList->OMSetStencilRef(d3dPipeline->GetStencilReference());
+        m_commandList->OMSetBlendFactor(d3dPipeline->GetBlendConstants());
+        for (auto& bound : m_vertexBuffers) ApplyVertexBuffer(bound.first, bound.second.first, bound.second.second);
     }
 
     void D3D12CommandBufferEncoder::BindComputePipeline(const Ref<ComputePipeline>& pipeline)
@@ -156,9 +163,9 @@ namespace Cacao
     {
         D3D12_VIEWPORT vp;
         vp.TopLeftX = viewport.X;
-        vp.TopLeftY = viewport.Y + viewport.Height;
+        vp.TopLeftY = viewport.Y;
         vp.Width = viewport.Width;
-        vp.Height = -viewport.Height;
+        vp.Height = viewport.Height;
         vp.MinDepth = viewport.MinDepth;
         vp.MaxDepth = viewport.MaxDepth;
         m_commandList->RSSetViewports(1, &vp);
@@ -174,11 +181,25 @@ namespace Cacao
 
     void D3D12CommandBufferEncoder::BindVertexBuffer(uint32_t binding, const Ref<Buffer>& buffer, uint64_t offset)
     {
+        if (binding >= D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT || !buffer ||
+            !(buffer->GetUsage() & BufferUsageFlags::VertexBuffer) || offset >= buffer->GetSize() ||
+            offset > UINT_MAX || buffer->GetSize() - offset > UINT_MAX)
+            throw std::invalid_argument("D3D12 invalid vertex buffer slot, usage or offset");
+        bool replaced = false;
+        for (auto& bound : m_vertexBuffers) if (bound.first == binding) { bound.second = {buffer, offset}; replaced = true; break; }
+        if (!replaced) m_vertexBuffers.push_back({binding, {buffer, offset}});
+        if (m_currentPipeline) ApplyVertexBuffer(binding, buffer, offset);
+    }
+
+    void D3D12CommandBufferEncoder::ApplyVertexBuffer(uint32_t binding, const Ref<Buffer>& buffer, uint64_t offset)
+    {
         auto* d3dBuf = static_cast<D3D12Buffer*>(buffer.get());
+        const UINT stride = m_currentPipeline->GetVertexStride(binding);
+        if (!stride) return; // It is legal to retain a buffer for another pipeline.
         D3D12_VERTEX_BUFFER_VIEW vbv{};
         vbv.BufferLocation = d3dBuf->GetHandle()->GetGPUVirtualAddress() + offset;
         vbv.SizeInBytes = static_cast<UINT>(buffer->GetSize() - offset);
-        vbv.StrideInBytes = m_currentPipeline ? m_currentPipeline->GetVertexStride(binding) : 0;
+        vbv.StrideInBytes = stride;
         m_commandList->IASetVertexBuffers(binding, 1, &vbv);
     }
 
@@ -192,60 +213,36 @@ namespace Cacao
         m_commandList->IASetIndexBuffer(&ibv);
     }
 
-    void D3D12CommandBufferEncoder::BindDescriptorSets(const Ref<GraphicsPipeline>& pipeline,
-        uint32_t firstSet, std::span<const Ref<DescriptorSet>> descriptorSets)
+    void D3D12CommandBufferEncoder::BindDescriptorHeaps(uint32_t firstSet,std::span<const Ref<DescriptorSet>> sets)
     {
-        if (descriptorSets.empty()) return;
-
-        auto d3dPipeline = std::dynamic_pointer_cast<D3D12GraphicsPipeline>(pipeline);
-        bool hasPushConstants = false;
-        if (auto layout = d3dPipeline->GetLayout())
-        {
-            if (auto d3dLayout = std::dynamic_pointer_cast<D3D12PipelineLayout>(layout))
-                hasPushConstants = !d3dLayout->GetCreateInfo().PushConstantRanges.empty();
+        if(sets.empty())return;
+        std::array<ID3D12DescriptorHeap*,2> heaps{};
+        for(auto& set:sets){
+            auto ds=std::dynamic_pointer_cast<D3D12DescriptorSet>(set);
+            if(!ds)throw std::invalid_argument("D3D12 descriptor belongs to another backend");
+            std::array<ID3D12DescriptorHeap*,2> current{ds->GetCBVSRVUAVHeap(),ds->GetSamplerHeap()};
+            if(heaps[0]&&heaps!=current)throw std::invalid_argument("D3D12 simultaneously bound descriptor sets must share one pool");
+            heaps=current;
         }
-        uint32_t rootParamBase = hasPushConstants ? 1 : 0;
-
-        std::vector<ID3D12DescriptorHeap*> heaps;
-        for (auto& ds : descriptorSets)
-        {
-            auto d3dSet = std::dynamic_pointer_cast<D3D12DescriptorSet>(ds);
-            if (!d3dSet) continue;
-            if (d3dSet->GetCBVSRVUAVHeap())
-            {
-                bool found = false;
-                for (auto h : heaps) if (h == d3dSet->GetCBVSRVUAVHeap()) { found = true; break; }
-                if (!found) heaps.push_back(d3dSet->GetCBVSRVUAVHeap());
-            }
-            if (d3dSet->GetSamplerHeap())
-            {
-                bool found = false;
-                for (auto h : heaps) if (h == d3dSet->GetSamplerHeap()) { found = true; break; }
-                if (!found) heaps.push_back(d3dSet->GetSamplerHeap());
-            }
-        }
-        if (!heaps.empty())
-            m_commandList->SetDescriptorHeaps(static_cast<UINT>(heaps.size()), heaps.data());
-
-        uint32_t rootIdx = rootParamBase;
-        for (size_t i = 0; i < descriptorSets.size(); i++)
-        {
-            auto d3dSet = std::dynamic_pointer_cast<D3D12DescriptorSet>(descriptorSets[i]);
-            if (!d3dSet) continue;
-
-            if (d3dSet->HasCBVSRVUAV())
-            {
-                m_commandList->SetGraphicsRootDescriptorTable(rootIdx, d3dSet->GetCBVSRVUAVGPUHandle());
-                rootIdx++;
-            }
-            if (d3dSet->HasSamplers())
-            {
-                m_commandList->SetGraphicsRootDescriptorTable(rootIdx, d3dSet->GetSamplerGPUHandle());
-                rootIdx++;
-            }
+        if(m_boundDescriptorHeaps==heaps)return;
+        if(firstSet&&(m_boundDescriptorHeaps[0]||m_boundDescriptorHeaps[1]))
+            throw std::invalid_argument("D3D12 partial descriptor bind must share the currently active pool");
+        m_commandList->SetDescriptorHeaps(static_cast<UINT>(heaps.size()),heaps.data());
+        m_boundDescriptorHeaps=heaps;
+    }
+    void D3D12CommandBufferEncoder::BindDescriptorSets(const Ref<GraphicsPipeline>& pipeline,uint32_t firstSet,std::span<const Ref<DescriptorSet>> sets)
+    {
+        auto p=std::dynamic_pointer_cast<D3D12GraphicsPipeline>(pipeline);
+        auto layout=p?std::dynamic_pointer_cast<D3D12PipelineLayout>(p->GetLayout()):nullptr;
+        if(!layout||firstSet+sets.size()>layout->GetCreateInfo().SetLayouts.size())throw std::invalid_argument("D3D12 descriptor sets exceed pipeline layout");
+        BindDescriptorHeaps(firstSet,sets);
+        for(uint32_t i=0;i<sets.size();++i){
+            auto ds=std::static_pointer_cast<D3D12DescriptorSet>(sets[i]);
+            auto table=layout->GetRootTables(firstSet+i);
+            if(table.resources>=0&&ds->HasCBVSRVUAV())m_commandList->SetGraphicsRootDescriptorTable(table.resources,ds->GetCBVSRVUAVGPUHandle());
+            if(table.samplers>=0&&ds->HasSamplers())m_commandList->SetGraphicsRootDescriptorTable(table.samplers,ds->GetSamplerGPUHandle());
         }
     }
-
     void D3D12CommandBufferEncoder::PushConstants(const Ref<GraphicsPipeline>& pipeline,
         ShaderStage stageFlags, uint32_t offset, uint32_t size, const void* data)
     {
@@ -269,49 +266,19 @@ namespace Cacao
         m_commandList->Dispatch(x, y, z);
     }
 
-    void D3D12CommandBufferEncoder::BindComputeDescriptorSets(const Ref<ComputePipeline>& pipeline,
-        uint32_t firstSet, std::span<const Ref<DescriptorSet>> descriptorSets)
+    void D3D12CommandBufferEncoder::BindComputeDescriptorSets(const Ref<ComputePipeline>& pipeline,uint32_t firstSet,std::span<const Ref<DescriptorSet>> sets)
     {
-        if (descriptorSets.empty()) return;
-
-        auto d3dPipeline = std::dynamic_pointer_cast<D3D12ComputePipeline>(pipeline);
-        bool hasPushConstants = false;
-        if (auto layout = d3dPipeline->GetLayout())
-        {
-            if (auto d3dLayout = std::dynamic_pointer_cast<D3D12PipelineLayout>(layout))
-                hasPushConstants = !d3dLayout->GetCreateInfo().PushConstantRanges.empty();
-        }
-        uint32_t rootParamBase = hasPushConstants ? 1 : 0;
-
-        std::vector<ID3D12DescriptorHeap*> heaps;
-        for (auto& ds : descriptorSets)
-        {
-            auto* d3dSet = static_cast<D3D12DescriptorSet*>(ds.get());
-            if (d3dSet->HasCBVSRVUAV() && d3dSet->GetCBVSRVUAVHeap())
-                heaps.push_back(d3dSet->GetCBVSRVUAVHeap());
-            if (d3dSet->HasSamplers() && d3dSet->GetSamplerHeap())
-                heaps.push_back(d3dSet->GetSamplerHeap());
-        }
-        if (!heaps.empty())
-            m_commandList->SetDescriptorHeaps(static_cast<UINT>(heaps.size()), heaps.data());
-
-        uint32_t rootIdx = rootParamBase;
-        for (auto& ds : descriptorSets)
-        {
-            auto* d3dSet = static_cast<D3D12DescriptorSet*>(ds.get());
-            if (d3dSet->HasCBVSRVUAV())
-            {
-                m_commandList->SetComputeRootDescriptorTable(rootIdx, d3dSet->GetCBVSRVUAVGPUHandle());
-                rootIdx++;
-            }
-            if (d3dSet->HasSamplers())
-            {
-                m_commandList->SetComputeRootDescriptorTable(rootIdx, d3dSet->GetSamplerGPUHandle());
-                rootIdx++;
-            }
+        auto p=std::dynamic_pointer_cast<D3D12ComputePipeline>(pipeline);
+        auto layout=p?std::dynamic_pointer_cast<D3D12PipelineLayout>(p->GetLayout()):nullptr;
+        if(!layout||firstSet+sets.size()>layout->GetCreateInfo().SetLayouts.size())throw std::invalid_argument("D3D12 compute descriptor sets exceed pipeline layout");
+        BindDescriptorHeaps(firstSet,sets);
+        for(uint32_t i=0;i<sets.size();++i){
+            auto ds=std::static_pointer_cast<D3D12DescriptorSet>(sets[i]);
+            auto table=layout->GetRootTables(firstSet+i);
+            if(table.resources>=0&&ds->HasCBVSRVUAV())m_commandList->SetComputeRootDescriptorTable(table.resources,ds->GetCBVSRVUAVGPUHandle());
+            if(table.samplers>=0&&ds->HasSamplers())m_commandList->SetComputeRootDescriptorTable(table.samplers,ds->GetSamplerGPUHandle());
         }
     }
-
     void D3D12CommandBufferEncoder::ComputePushConstants(const Ref<ComputePipeline>& pipeline,
         ShaderStage stageFlags, uint32_t offset, uint32_t size, const void* data)
     {
@@ -450,46 +417,56 @@ namespace Cacao
     }
 
     void D3D12CommandBufferEncoder::CopyBufferToImage(const Ref<Buffer>& srcBuffer,
-        const Ref<Texture>& dstImage, ImageLayout dstImageLayout,
-        std::span<const BufferImageCopy> regions)
+        const Ref<Texture>& dstImage, ImageLayout dstImageLayout, std::span<const BufferImageCopy> regions)
     {
-        auto* d3dSrc = static_cast<D3D12Buffer*>(srcBuffer.get());
-        auto* d3dDst = static_cast<D3D12Texture*>(dstImage.get());
-
-        for (auto& region : regions)
+        auto d3dSrc = std::dynamic_pointer_cast<D3D12Buffer>(srcBuffer);
+        auto d3dDst = std::dynamic_pointer_cast<D3D12Texture>(dstImage);
+        if (!d3dSrc || !d3dDst) throw std::invalid_argument("D3D12 texture upload requires valid resources");
+        using namespace PortableTextureTransfer;
+        for (auto& r : regions)
         {
-            D3D12_TEXTURE_COPY_LOCATION dst{};
-            dst.pResource = d3dDst->GetHandle();
-            dst.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
-            dst.SubresourceIndex = CalcSubresource(
-                region.ImageSubresource.MipLevel,
-                region.ImageSubresource.BaseArrayLayer,
-                0, dstImage->GetMipLevels(), dstImage->GetArrayLayers());
-
-            D3D12_TEXTURE_COPY_LOCATION src{};
-            src.pResource = d3dSrc->GetHandle();
-            src.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
-            src.PlacedFootprint.Offset = region.BufferOffset;
-            src.PlacedFootprint.Footprint.Format = ToDXGIFormat(dstImage->GetFormat());
-            src.PlacedFootprint.Footprint.Width = region.ImageExtentWidth;
-            src.PlacedFootprint.Footprint.Height = region.ImageExtentHeight;
-            src.PlacedFootprint.Footprint.Depth = region.ImageExtentDepth;
-            uint32_t bpp = D3D12GetFormatBytesPerPixel(src.PlacedFootprint.Footprint.Format);
-            uint32_t naturalPitch = region.ImageExtentWidth * bpp;
-            uint32_t rowPitchBytes = region.BufferRowLength > 0
-                ? (region.BufferRowLength * bpp)
-                : naturalPitch;
-            src.PlacedFootprint.Footprint.RowPitch = (rowPitchBytes + 255) & ~255;
-
-            D3D12_BOX box{};
-            box.left = 0; box.top = 0; box.front = 0;
-            box.right = region.ImageExtentWidth;
-            box.bottom = region.ImageExtentHeight;
-            box.back = region.ImageExtentDepth;
-
-            m_commandList->CopyTextureRegion(&dst,
-                region.ImageOffsetX, region.ImageOffsetY, region.ImageOffsetZ,
-                &src, &box);
+            const auto layout=Validate(*srcBuffer,*dstImage,r);
+            const uint64_t alignedRow=Align(layout.rowBytes,D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
+            if (alignedRow>UINT_MAX) throw std::invalid_argument("D3D12 texture row too large");
+            for(uint32_t layer=0;layer<layout.layers;++layer)
+            {
+                const uint64_t first=Add(r.BufferOffset,Mul(Mul(layer,layout.depth),layout.sliceStride));
+                const bool direct=first%D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT==0 &&
+                    layout.rowStride%D3D12_TEXTURE_DATA_PITCH_ALIGNMENT==0 && layout.rowStride<=UINT_MAX &&
+                    (layout.depth==1 || layout.sliceStride==Mul(layout.rowStride,r.ImageExtentHeight));
+                ID3D12Resource* copySrc=d3dSrc->GetHandle();
+                UINT64 offset=first;
+                UINT pitch=static_cast<UINT>(direct?layout.rowStride:alignedRow);
+                if(!direct)
+                {
+                    auto dev=std::dynamic_pointer_cast<D3D12Device>(m_device);
+                    D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_DEFAULT;
+                    D3D12_RESOURCE_DESC desc{};desc.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;
+                    uint64_t destSlice=Mul(alignedRow,r.ImageExtentHeight);
+                    desc.Width=Mul(destSlice,layout.depth);desc.Height=desc.DepthOrArraySize=desc.MipLevels=desc.SampleDesc.Count=1;
+                    desc.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+                    ComPtr<ID3D12Resource> scratch;
+                    CACAO_D3D12_CHECK(dev->GetHandle()->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,
+                        D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&scratch)));
+                    for(uint32_t z=0;z<layout.depth;++z)
+                        for(uint32_t y=0;y<r.ImageExtentHeight;++y)
+                            m_commandList->CopyBufferRegion(scratch.Get(),z*destSlice+y*alignedRow,copySrc,
+                                first+z*layout.sliceStride+y*layout.rowStride,layout.rowBytes);
+                    D3D12_RESOURCE_BARRIER barrier{};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+                    barrier.Transition={scratch.Get(),D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+                        D3D12_RESOURCE_STATE_COPY_DEST,D3D12_RESOURCE_STATE_COPY_SOURCE};
+                    m_commandList->ResourceBarrier(1,&barrier);
+                    copySrc=scratch.Get();offset=0;m_transferScratch.push_back(std::move(scratch));
+                }
+                D3D12_TEXTURE_COPY_LOCATION src{};src.pResource=copySrc;src.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+                src.PlacedFootprint.Offset=offset;
+                src.PlacedFootprint.Footprint={ToDXGIFormat(dstImage->GetFormat()),r.ImageExtentWidth,r.ImageExtentHeight,layout.depth,pitch};
+                D3D12_TEXTURE_COPY_LOCATION dst{};dst.pResource=d3dDst->GetHandle();dst.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+                dst.SubresourceIndex=CalcSubresource(r.ImageSubresource.MipLevel,r.ImageSubresource.BaseArrayLayer+layer,0,
+                    dstImage->GetMipLevels(),dstImage->GetArrayLayers());
+                D3D12_BOX box{0,0,0,r.ImageExtentWidth,r.ImageExtentHeight,layout.depth};
+                m_commandList->CopyTextureRegion(&dst,r.ImageOffsetX,r.ImageOffsetY,r.ImageOffsetZ,&src,&box);
+            }
         }
     }
 

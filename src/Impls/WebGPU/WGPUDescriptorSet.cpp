@@ -302,6 +302,9 @@ namespace Cacao
     WGPUSampler::WGPUSampler(::WGPUDevice device, const SamplerCreateInfo& info)
         : m_info(info)
     {
+        auto supportedAddress=[](SamplerAddressMode mode){return mode==SamplerAddressMode::Repeat||mode==SamplerAddressMode::MirroredRepeat||mode==SamplerAddressMode::ClampToEdge;};
+        if(!supportedAddress(info.AddressModeU)||!supportedAddress(info.AddressModeV)||!supportedAddress(info.AddressModeW)||info.MipLodBias!=0||info.UnnormalizedCoordinates)
+            throw std::invalid_argument("WebGPU sampler requires normalized coordinates and Repeat/MirroredRepeat/ClampToEdge with no LOD bias");
         WGPUSamplerDescriptor descriptor = WGPU_SAMPLER_DESCRIPTOR_INIT;
         descriptor.addressModeU = ToAddressMode(info.AddressModeU);
         descriptor.addressModeV = ToAddressMode(info.AddressModeV);
@@ -312,7 +315,7 @@ namespace Cacao
             ? WGPUMipmapFilterMode_Nearest : WGPUMipmapFilterMode_Linear;
         descriptor.lodMinClamp = info.MinLod;
         descriptor.lodMaxClamp = std::max(info.MinLod, std::min(info.MaxLod, 32.0f));
-        descriptor.compare = info.CompareEnable ? WGPUCompareFunction_LessEqual : WGPUCompareFunction_Undefined;
+        descriptor.compare = info.CompareEnable ? ToWGPUCompareFunction(info.CompareOp) : WGPUCompareFunction_Undefined;
         descriptor.maxAnisotropy = info.AnisotropyEnable
             ? static_cast<uint16_t>(std::clamp(info.MaxAnisotropy, 1.0f, 16.0f)) : 1;
         m_sampler = wgpuDeviceCreateSampler(device, &descriptor);
@@ -329,6 +332,7 @@ namespace Cacao
     WGPUPipelineLayout::WGPUPipelineLayout(::WGPUDevice device, const PipelineLayoutCreateInfo& info)
         : m_createInfo(info)
     {
+        if(!info.PushConstantRanges.empty())throw std::invalid_argument("WebGPU does not support portable push constants; use a uniform buffer");
         std::vector<::WGPUBindGroupLayout> layouts;
         layouts.reserve(info.SetLayouts.size());
         for (const auto& setLayout : info.SetLayouts)

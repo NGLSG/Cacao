@@ -9,8 +9,8 @@ namespace Cacao
     class CACAO_API GLSwapchain final : public Swapchain
     {
     public:
-        GLSwapchain(const SwapchainCreateInfo& info);
-        static Ref<GLSwapchain> Create(const SwapchainCreateInfo& info);
+        GLSwapchain(const Ref<Device>& device,const SwapchainCreateInfo& info);
+        static Ref<GLSwapchain> Create(const Ref<Device>& device,const SwapchainCreateInfo& info);
         ~GLSwapchain() override;
 
         Result Present(const Ref<Queue>& queue, const Ref<Synchronization>& sync,
@@ -27,6 +27,9 @@ namespace Cacao
         uint32_t m_currentIndex = 0;
         void* m_hdc = nullptr;
         Ref<GLSurface> m_surface;
+        std::vector<Ref<Texture>> m_backBuffers;
+        GLuint m_blitFramebuffer=0;
+        bool m_acquired=false;
     };
 }
 

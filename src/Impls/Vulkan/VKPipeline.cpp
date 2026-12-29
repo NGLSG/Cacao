@@ -4,6 +4,8 @@
 #include "Impls/Vulkan/VKPipelineLayout.h"
 #include "Impls/Vulkan/VKShaderModule.h"
 #include "Impls/Vulkan/VKLegacyRenderPass.h"
+#include "Impls/Vulkan/VKAdapter.h"
+#include "../../VertexInputValidation.h"
 namespace Cacao
 {
     static void ConvertShaderStages(
@@ -144,13 +146,19 @@ namespace Cacao
         return multisampleInfo;
     }
     static vk::PipelineColorBlendStateCreateInfo ConvertColorBlendState(
-        const ColorBlendState& colorBlend,
+        const ColorBlendState& colorBlend, size_t colorTargetCount,
         std::vector<vk::PipelineColorBlendAttachmentState>& outAttachments)
     {
-        outAttachments.resize(colorBlend.Attachments.size());
-        for (size_t i = 0; i < colorBlend.Attachments.size(); i++)
+        // A pipeline has one color blend state per actual color attachment, even
+        // when applications omit explicit states (the default writes all channels).
+        if (colorBlend.Attachments.size() > colorTargetCount)
+            throw std::invalid_argument("Vulkan more color blend states than color attachments");
+        outAttachments.resize(colorTargetCount);
+        const ColorBlendAttachmentState defaultAttachment{};
+        for (size_t i = 0; i < colorTargetCount; i++)
         {
-            outAttachments[i] = ConvertColorBlendAttachmentState(colorBlend.Attachments[i]);
+            outAttachments[i] = ConvertColorBlendAttachmentState(
+                i < colorBlend.Attachments.size() ? colorBlend.Attachments[i] : defaultAttachment);
         }
         vk::PipelineColorBlendStateCreateInfo colorBlendInfo = {};
         colorBlendInfo.logicOpEnable = colorBlend.LogicOpEnable;
@@ -211,6 +219,13 @@ namespace Cacao
         {
             throw std::runtime_error("VKGraphicsPipeline requires a VKDevice");
         }
+        const auto nativeAdapter = std::dynamic_pointer_cast<VKAdapter>(m_device->GetParentAdapter())->GetPhysicalDevice();
+        const auto limits = nativeAdapter.getProperties().limits;
+        VertexInput::Validate(createInfo, limits.maxVertexInputBindings, limits.maxVertexInputAttributes, limits.maxVertexInputBindingStride);
+        for (const auto& a : createInfo.VertexAttributes)
+            if (a.Offset > limits.maxVertexInputAttributeOffset ||
+                !(nativeAdapter.getFormatProperties(VKConverter::Convert(a.Format)).bufferFeatures & vk::FormatFeatureFlagBits::eVertexBuffer))
+                throw std::invalid_argument("Vulkan vertex attribute format or offset unsupported by adapter");
         m_pipelineInfo = createInfo;
         vk::GraphicsPipelineCreateInfo pipelineInfo = {};
         ConvertShaderStages(createInfo.Shaders, m_shaderStages);
@@ -252,7 +267,7 @@ namespace Cacao
             ConvertDepthStencilState(createInfo.DepthStencil);
         pipelineInfo.pDepthStencilState = &depthStencilInfo;
         vk::PipelineColorBlendStateCreateInfo colorBlendInfo = ConvertColorBlendState(
-            createInfo.ColorBlend,
+            createInfo.ColorBlend, createInfo.ColorAttachmentFormats.size(),
             m_colorBlendAttachments);
         pipelineInfo.pColorBlendState = &colorBlendInfo;
         m_dynamicStates = {

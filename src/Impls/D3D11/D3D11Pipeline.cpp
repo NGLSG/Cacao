@@ -3,6 +3,9 @@
 #include "Impls/D3D11/D3D11ShaderModule.h"
 #include "Impls/D3D11/D3D11Sampler.h"
 
+#include "../../VertexInputValidation.h"
+#include <algorithm>
+
 namespace Cacao
 {
     static D3D11_CULL_MODE ToD3D11CullMode(CullMode mode)
@@ -78,8 +81,13 @@ namespace Cacao
     }
 
     D3D11GraphicsPipeline::D3D11GraphicsPipeline(Ref<D3D11Device> device, const GraphicsPipelineCreateInfo& info)
-        : m_device(std::move(device))
+        : m_device(std::move(device)), m_layout(info.Layout), m_vertexBindings(info.VertexBindings)
     {
+        VertexInput::Validate(info, D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT, D3D11_IA_VERTEX_INPUT_STRUCTURE_ELEMENT_COUNT, D3D11_REQ_MULTI_ELEMENT_STRUCTURE_SIZE_IN_BYTES);
+        if (info.Rasterizer.PolygonMode == PolygonMode::Point || info.Rasterizer.CullMode == CullMode::FrontAndBack ||
+            info.Rasterizer.RasterizerDiscardEnable || info.Rasterizer.LineWidth != 1.0f ||
+            info.ColorBlend.LogicOpEnable || info.Multisample.AlphaToOneEnable || info.Multisample.SampleShadingEnable)
+            throw std::invalid_argument("D3D11 unsupported rasterizer, logic or multisample state");
         auto* dev = m_device->GetNativeDevice();
         D3D11ShaderModule* vsModule = nullptr;
         D3D11ShaderModule* psModule = nullptr;
@@ -91,6 +99,7 @@ namespace Cacao
             if (mod->GetStage() == ShaderStage::Vertex) vsModule = mod;
             else if (mod->GetStage() == ShaderStage::Fragment) psModule = mod;
             else if (mod->GetStage() == ShaderStage::Geometry) gsModule = mod;
+            else throw std::invalid_argument("D3D11 graphics stage is not implemented");
         }
 
         if (vsModule)
@@ -105,9 +114,13 @@ namespace Cacao
             for (auto& attr : info.VertexAttributes)
             {
                 D3D11_INPUT_ELEMENT_DESC elem{};
-                elem.SemanticName = "TEXCOORD";
-                elem.SemanticIndex = attr.Location;
+                elem.SemanticName = attr.SemanticName.c_str();
+                elem.SemanticIndex = attr.SemanticIndex != UINT32_MAX ? attr.SemanticIndex : attr.Location;
                 elem.Format = D3D11_ToDXGIFormat(attr.Format);
+                UINT support = 0;
+                if (elem.Format == DXGI_FORMAT_UNKNOWN || FAILED(dev->CheckFormatSupport(elem.Format, &support)) ||
+                    !(support & D3D11_FORMAT_SUPPORT_IA_VERTEX_BUFFER))
+                    throw std::invalid_argument("D3D11 unsupported vertex input format");
                 elem.InputSlot = attr.Binding;
                 elem.AlignedByteOffset = attr.Offset;
                 for (auto& binding : info.VertexBindings)
@@ -128,8 +141,6 @@ namespace Cacao
                     bc.data(), bc.size(), &m_inputLayout));
         }
 
-        if (!info.VertexBindings.empty())
-            m_vertexStride = info.VertexBindings[0].Stride;
 
         if (psModule)
         {
@@ -184,7 +195,8 @@ namespace Cacao
         {
             D3D11_BLEND_DESC bd{};
             bd.AlphaToCoverageEnable = info.Multisample.AlphaToCoverageEnable;
-            bd.IndependentBlendEnable = (info.ColorBlend.Attachments.size() > 1);
+            bd.IndependentBlendEnable = (info.ColorAttachmentFormats.size() > 1);
+            for (auto& target : bd.RenderTarget) target.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
             for (size_t i = 0; i < info.ColorBlend.Attachments.size() && i < 8; ++i)
             {
                 auto& src = info.ColorBlend.Attachments[i];
@@ -206,6 +218,9 @@ namespace Cacao
             {
                 bd.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
             }
+            std::copy_n(info.ColorBlend.BlendConstants, 4, m_blendConstants);
+            if (info.Multisample.SampleMask.size() > 1) throw std::invalid_argument("D3D11 multiword sample mask unsupported");
+            m_sampleMask = info.Multisample.SampleMask.empty() ? UINT_MAX : info.Multisample.SampleMask[0];
             CACAO_D3D11_CHECK(dev->CreateBlendState(&bd, &m_blendState));
         }
 
@@ -217,15 +232,13 @@ namespace Cacao
         case PrimitiveTopology::TriangleList:   m_topology = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST; break;
         case PrimitiveTopology::TriangleStrip:  m_topology = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP; break;
         case PrimitiveTopology::PatchList:
-            m_topology = D3D11_PRIMITIVE_TOPOLOGY(
-                D3D11_PRIMITIVE_TOPOLOGY_1_CONTROL_POINT_PATCHLIST + info.InputAssembly.PatchControlPoints - 1);
-            break;
-        default: m_topology = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST; break;
+            throw std::invalid_argument("D3D11 hull/domain shader stages not implemented");
+        default: throw std::invalid_argument("D3D11 triangle fan topology unsupported");
         }
     }
 
     D3D11ComputePipeline::D3D11ComputePipeline(Ref<D3D11Device> device, const ComputePipelineCreateInfo& info)
-        : m_device(std::move(device))
+        : m_device(std::move(device)), m_layout(info.Layout)
     {
         if (info.ComputeShader)
         {

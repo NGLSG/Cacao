@@ -15,6 +15,7 @@ namespace Cacao
         friend class VKSurface;
         friend class VKInstance;
         friend class VKDevice;
+        friend class VKGraphicsPipeline;
         friend class VKShaderBindingTable;
         friend class VKSparseTexture;
         vk::PhysicalDevice m_physicalDevice;
@@ -27,6 +28,7 @@ namespace Cacao
     public:
         VKAdapter(const Ref<Instance>& inst, const vk::PhysicalDevice& physicalDevice);
         static Ref<VKAdapter> Create(const Ref<Instance>& inst,const vk::PhysicalDevice& physicalDevice);
+        VkPhysicalDevice GetNativePhysicalDevice() const { return static_cast<VkPhysicalDevice>(m_physicalDevice); }
         AdapterProperties GetProperties() const override;
         AdapterType GetAdapterType() const override;
         bool IsFeatureSupported(DeviceFeature feature) const override;

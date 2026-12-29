@@ -2,6 +2,7 @@
 #define CACAO_D3D12QUEUE_H
 #include "D3D12Common.h"
 #include "Queue.h"
+#include <mutex>
 
 namespace Cacao
 {
@@ -14,7 +15,18 @@ namespace Cacao
         uint64_t m_fenceValue = 0;
         QueueType m_type;
         uint32_t m_index = 0;
-        Ref<Device> m_device;
+        struct PendingSubmission
+        {
+            uint64_t fence;
+            std::vector<ComPtr<ID3D12Resource>> scratch;
+            std::vector<ComPtr<ID3D12CommandAllocator>> allocators;
+        };
+        std::mutex m_submissionMutex;
+        std::mutex m_waitMutex;
+        std::vector<PendingSubmission> m_pending;
+        void ReapCompleted();
+        void RetainSubmission(std::span<const Ref<CommandBufferEncoder>> cmds);
+        uint64_t SignalUnlocked();
 
         friend class D3D12Device;
         friend class D3D12Swapchain;

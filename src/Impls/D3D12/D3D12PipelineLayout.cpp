@@ -10,6 +10,7 @@ namespace Cacao
         auto d3dDevice = std::dynamic_pointer_cast<D3D12Device>(device);
 
         std::vector<D3D12_ROOT_PARAMETER> rootParams;
+        m_rootTables.resize(info.SetLayouts.size());
 
         if (!info.PushConstantRanges.empty())
         {
@@ -32,13 +33,13 @@ namespace Cacao
         for (size_t i = 0; i < info.SetLayouts.size(); i++)
         {
             auto d3dLayout = std::dynamic_pointer_cast<D3D12DescriptorSetLayout>(info.SetLayouts[i]);
-            if (!d3dLayout) continue;
+            if (!d3dLayout)throw std::invalid_argument("D3D12 pipeline requires compatible descriptor set layout");
             for (const auto& binding : d3dLayout->GetBindings())
             {
                 D3D12_DESCRIPTOR_RANGE range = {};
                 range.NumDescriptors = binding.Count;
                 range.BaseShaderRegister = binding.Binding;
-                range.RegisterSpace = 0;
+                range.RegisterSpace = static_cast<UINT>(i);
                 range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
 
                 if (binding.Type == DescriptorType::Sampler)
@@ -69,6 +70,7 @@ namespace Cacao
                 tableParam.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
                 tableParam.DescriptorTable.NumDescriptorRanges = static_cast<UINT>(srvCbvUavRanges[i].size());
                 tableParam.DescriptorTable.pDescriptorRanges = srvCbvUavRanges[i].data();
+                m_rootTables[i].resources=static_cast<int>(rootParams.size());
                 rootParams.push_back(tableParam);
             }
             if (!samplerRanges[i].empty())
@@ -78,6 +80,7 @@ namespace Cacao
                 tableParam.ShaderVisibility = D3D12_SHADER_VISIBILITY_ALL;
                 tableParam.DescriptorTable.NumDescriptorRanges = static_cast<UINT>(samplerRanges[i].size());
                 tableParam.DescriptorTable.pDescriptorRanges = samplerRanges[i].data();
+                m_rootTables[i].samplers=static_cast<int>(rootParams.size());
                 rootParams.push_back(tableParam);
             }
         }
@@ -98,13 +101,14 @@ namespace Cacao
             fprintf(stderr, "D3D12: SerializeRootSignature FAILED: 0x%08X\n", static_cast<unsigned>(hr));
             if (errorBlob)
                 fprintf(stderr, "  Error: %s\n", static_cast<const char*>(errorBlob->GetBufferPointer()));
+            throw std::runtime_error("D3D12 root signature serialization failed");
         }
         else
         {
             hr = d3dDevice->GetHandle()->CreateRootSignature(0, signatureBlob->GetBufferPointer(),
                 signatureBlob->GetBufferSize(), IID_PPV_ARGS(&m_rootSignature));
             if (FAILED(hr))
-                fprintf(stderr, "D3D12: CreateRootSignature FAILED: 0x%08X\n", static_cast<unsigned>(hr));
+                throw std::runtime_error("D3D12 root signature creation failed");
             else
                 fprintf(stderr, "D3D12: Root signature created successfully: %p\n", (void*)m_rootSignature.Get());
         }

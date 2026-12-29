@@ -61,6 +61,14 @@ namespace Cacao
 
         WGPUDeviceDescriptor desc = WGPU_DEVICE_DESCRIPTOR_INIT;
         desc.label = ToWGPUString("Cacao WGPUDevice");
+        std::vector<WGPUFeatureName> required;
+        for(auto feature:info.EnabledFeatures){
+            if(!wgpuAdapter->IsFeatureSupported(feature))throw std::invalid_argument("WebGPU device feature unavailable: "+std::to_string(static_cast<unsigned>(feature)));
+            if(feature==DeviceFeature::TextureCompressionBC)required.push_back(WGPUFeatureName_TextureCompressionBC);
+            if(feature==DeviceFeature::ShaderFloat16)required.push_back(WGPUFeatureName_ShaderF16);
+            if(feature==DeviceFeature::SubgroupOperations)required.push_back(WGPUFeatureName_Subgroups);
+        }
+        desc.requiredFeatureCount=required.size();desc.requiredFeatures=required.data();
         desc.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowSpontaneous;
         desc.deviceLostCallbackInfo.callback = OnDeviceLost;
         desc.uncapturedErrorCallbackInfo.callback = OnUncapturedError;
@@ -116,8 +124,7 @@ namespace Cacao
     {
         if (!m_queue || !m_device)
             return nullptr;
-        wgpuQueueAddRef(m_queue);
-        return std::make_shared<WGPUQueueImpl>(m_queue, m_device);
+        return std::make_shared<WGPUQueueImpl>(m_queue, m_device, GetNativeInstance());
     }
 
     Ref<Swapchain> WGPUDevice::CreateSwapchain(const SwapchainCreateInfo& info)
@@ -196,11 +203,11 @@ namespace Cacao
 
     Ref<AccelerationStructure> WGPUDevice::CreateAccelerationStructure(const AccelerationStructureCreateInfo& info)
     {
-        return std::make_shared<WGPUAccelerationStructure>(info);
+        throw std::invalid_argument("WebGPU acceleration structures and ray tracing are not supported");
     }
 
     Ref<Synchronization> WGPUDevice::CreateSynchronization(uint32_t maxFramesInFlight)
     {
-        return std::make_shared<WGPUSynchronization>(maxFramesInFlight);
+        return std::make_shared<WGPUSynchronization>(GetNativeInstance(), m_queue, m_device, maxFramesInFlight);
     }
 }

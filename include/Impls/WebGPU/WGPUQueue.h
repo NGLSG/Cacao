@@ -9,18 +9,21 @@
 #include "Adapter.h"
 #include "Instance.h"
 #include "Impls/WebGPU/WGPUInstance.h"
+#include <mutex>
 
 namespace Cacao
 {
     class WGPUInstance;
+    struct WGPUQueueCompletion;
 
     class CACAO_API WGPUQueueImpl final : public Queue
     {
     private:
         ::WGPUQueue m_queue = nullptr;
         ::WGPUDevice m_device = nullptr;
+        ::WGPUInstance m_instance = nullptr;
     public:
-        WGPUQueueImpl(::WGPUQueue queue, ::WGPUDevice device);
+        WGPUQueueImpl(::WGPUQueue queue, ::WGPUDevice device, ::WGPUInstance instance);
         ~WGPUQueueImpl() override;
 
         QueueType GetType() const override { return QueueType::Graphics; }
@@ -39,9 +42,18 @@ namespace Cacao
     {
     private:
         uint32_t m_maxFramesInFlight;
+        ::WGPUInstance m_instance = nullptr;
+        ::WGPUQueue m_queue = nullptr;
+        ::WGPUDevice m_device = nullptr;
+        mutable std::mutex m_mutex;
+        mutable std::vector<Ref<WGPUQueueCompletion>> m_frames;
+
+        friend class WGPUQueueImpl;
+        void ValidateSubmission(::WGPUQueue queue, uint32_t frameIndex) const;
+        void RecordSubmission(::WGPUQueue queue, uint32_t frameIndex);
     public:
-        WGPUSynchronization(uint32_t maxFramesInFlight);
-        ~WGPUSynchronization() override = default;
+        WGPUSynchronization(::WGPUInstance instance, ::WGPUQueue queue, ::WGPUDevice device, uint32_t maxFramesInFlight);
+        ~WGPUSynchronization() override;
 
         void WaitForFrame(uint32_t frameIndex) const override;
         void ResetFrameFence(uint32_t frameIndex) const override;

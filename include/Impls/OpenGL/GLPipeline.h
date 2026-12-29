@@ -2,6 +2,7 @@
 #define CACAO_GLPIPELINE_H
 #include "Pipeline.h"
 #include "GLCommon.h"
+#include "GLShaderModule.h"
 
 namespace Cacao
 {
@@ -51,16 +52,25 @@ namespace Cacao
     {
     public:
         GLGraphicsPipeline(const GraphicsPipelineCreateInfo& info);
+        ~GLGraphicsPipeline() override;
         static Ref<GLGraphicsPipeline> Create(const GraphicsPipelineCreateInfo& info);
 
         void Bind() const;
         const GLPipelineState& GetState() const { return m_state; }
         GLuint GetProgram() const { return m_program; }
+        const std::vector<GLSamplerPair>& GetSamplerPairs() const {return m_pairs;}
+        const std::vector<VertexInputBinding>& GetVertexBindings() const { return m_vertexBindings; }
+        const std::vector<VertexInputAttribute>& GetVertexAttributes() const { return m_vertexAttributes; }
         Ref<PipelineLayout> GetLayout() const override { return m_layout; }
 
     private:
+        std::vector<VertexInputBinding> m_vertexBindings;
+        std::vector<VertexInputAttribute> m_vertexAttributes;
         GLPipelineState m_state;
+        std::vector<ColorBlendAttachmentState> m_blend;
+        float m_constants[4]{};
         GLuint m_program = 0;
+        std::vector<GLSamplerPair> m_pairs;
         Ref<PipelineLayout> m_layout;
     };
 
@@ -71,11 +81,14 @@ namespace Cacao
         static Ref<GLComputePipeline> Create(const ComputePipelineCreateInfo& info);
 
         GLuint GetProgram() const { return m_program; }
+        const std::vector<GLSamplerPair>& GetSamplerPairs() const {return m_pairs;}
         Ref<PipelineLayout> GetLayout() const override { return m_layout; }
 
     private:
         GLuint m_program = 0;
+        std::vector<GLSamplerPair> m_pairs;
         Ref<PipelineLayout> m_layout;
+        Ref<GLShaderModule> m_shader;
     };
 }
 

@@ -3,16 +3,14 @@
 
 namespace Cacao
 {
-    static D3D12_FILTER ToD3D12Filter(Filter min, Filter mag, SamplerMipmapMode mip, bool aniso)
+    static D3D12_FILTER ToD3D12Filter(const SamplerCreateInfo& info)
     {
-        if (aniso) return D3D12_FILTER_ANISOTROPIC;
-        bool minLinear = (min == Filter::Linear);
-        bool magLinear = (mag == Filter::Linear);
-        bool mipLinear = (mip == SamplerMipmapMode::Linear);
-        if (minLinear && magLinear && mipLinear) return D3D12_FILTER_MIN_MAG_MIP_LINEAR;
-        if (minLinear && magLinear)              return D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
-        if (!minLinear && !magLinear && !mipLinear) return D3D12_FILTER_MIN_MAG_MIP_POINT;
-        return D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+        auto reduction=info.CompareEnable?D3D12_FILTER_REDUCTION_TYPE_COMPARISON:D3D12_FILTER_REDUCTION_TYPE_STANDARD;
+        if(info.AnisotropyEnable&&info.MaxAnisotropy>1.0f)return D3D12_ENCODE_ANISOTROPIC_FILTER(reduction);
+        auto min=info.MinFilter==Filter::Linear?D3D12_FILTER_TYPE_LINEAR:D3D12_FILTER_TYPE_POINT;
+        auto mag=info.MagFilter==Filter::Linear?D3D12_FILTER_TYPE_LINEAR:D3D12_FILTER_TYPE_POINT;
+        auto mip=info.MipmapMode==SamplerMipmapMode::Linear?D3D12_FILTER_TYPE_LINEAR:D3D12_FILTER_TYPE_POINT;
+        return D3D12_ENCODE_BASIC_FILTER(min,mag,mip,reduction);
     }
 
     static D3D12_TEXTURE_ADDRESS_MODE ToD3D12AddressMode(SamplerAddressMode mode)
@@ -34,9 +32,12 @@ namespace Cacao
         auto d3dDevice = std::dynamic_pointer_cast<D3D12Device>(device);
 
         D3D12_SAMPLER_DESC desc = {};
-        desc.Filter = ToD3D12Filter(createInfo.MinFilter, createInfo.MagFilter,
-                                    createInfo.MipmapMode,
-                                    createInfo.AnisotropyEnable && createInfo.MaxAnisotropy > 1.0f);
+        if(createInfo.UnnormalizedCoordinates)throw std::invalid_argument("D3D12 samplers require normalized coordinates");
+        desc.Filter=ToD3D12Filter(createInfo);
+        desc.ComparisonFunc=createInfo.CompareEnable?static_cast<D3D12_COMPARISON_FUNC>(static_cast<uint32_t>(createInfo.CompareOp)+1):D3D12_COMPARISON_FUNC_NEVER;
+        if(createInfo.BorderColor==BorderColor::FloatOpaqueWhite||createInfo.BorderColor==BorderColor::IntOpaqueWhite)
+            desc.BorderColor[0]=desc.BorderColor[1]=desc.BorderColor[2]=desc.BorderColor[3]=1;
+        else if(createInfo.BorderColor==BorderColor::FloatOpaqueBlack||createInfo.BorderColor==BorderColor::IntOpaqueBlack)desc.BorderColor[3]=1;
         desc.AddressU = ToD3D12AddressMode(createInfo.AddressModeU);
         desc.AddressV = ToD3D12AddressMode(createInfo.AddressModeV);
         desc.AddressW = ToD3D12AddressMode(createInfo.AddressModeW);

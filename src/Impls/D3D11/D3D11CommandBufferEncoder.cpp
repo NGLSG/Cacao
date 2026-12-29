@@ -5,6 +5,8 @@
 #include "Impls/D3D11/D3D11Texture.h"
 #include "Impls/D3D11/D3D11Pipeline.h"
 #include "Impls/D3D11/D3D11BindingGroup.h"
+#include "../../PortableTextureTransfer.h"
+#include "../../PortableResourceState.h"
 
 namespace Cacao
 {
@@ -25,7 +27,7 @@ namespace Cacao
     }
 
     void D3D11CommandBufferEncoder::Reset() { /* DX11: no-op for immediate context */ }
-    void D3D11CommandBufferEncoder::Begin(const CommandBufferBeginInfo& info) { /* no-op */ }
+    void D3D11CommandBufferEncoder::Begin(const CommandBufferBeginInfo& info) { m_currentPipeline.reset(); m_vertexBuffers.clear(); }
     void D3D11CommandBufferEncoder::End() { /* no-op for immediate context */ }
 
     void D3D11CommandBufferEncoder::BeginRendering(const RenderingInfo& info)
@@ -83,13 +85,14 @@ namespace Cacao
         auto* p = static_cast<D3D11GraphicsPipeline*>(pipeline.get());
         m_context->VSSetShader(p->GetVertexShader(), nullptr, 0);
         m_context->PSSetShader(p->GetPixelShader(), nullptr, 0);
+        m_context->GSSetShader(p->GetGeometryShader(), nullptr, 0);
         m_context->IASetInputLayout(p->GetInputLayout());
         m_context->IASetPrimitiveTopology(p->GetTopology());
         m_context->RSSetState(p->GetRasterizerState());
-        float blendFactor[] = {0, 0, 0, 0};
-        m_context->OMSetBlendState(p->GetBlendState(), blendFactor, 0xFFFFFFFF);
+        m_context->OMSetBlendState(p->GetBlendState(), p->GetBlendConstants(), p->GetSampleMask());
         m_context->OMSetDepthStencilState(p->GetDepthStencilState(), p->GetStencilReference());
-        m_currentVBStride = p->GetVertexStride();
+        m_currentPipeline = std::static_pointer_cast<D3D11GraphicsPipeline>(pipeline);
+        for (auto& bound : m_vertexBuffers) ApplyVertexBuffer(bound.first, bound.second.first, bound.second.second);
     }
 
     void D3D11CommandBufferEncoder::BindComputePipeline(const Ref<ComputePipeline>& pipeline)
@@ -115,14 +118,23 @@ namespace Cacao
 
     void D3D11CommandBufferEncoder::BindVertexBuffer(uint32_t binding, const Ref<Buffer>& buffer, uint64_t offset)
     {
-#ifndef NDEBUG
-        if (buffer && !(buffer->GetUsage() & BufferUsageFlags::VertexBuffer))
-            fprintf(stderr, "[Cacao WARNING] DX11: BindVertexBuffer without VertexBuffer usage flag. "
-                    "Vulkan will reject this.\n");
-#endif
+        if (binding >= D3D11_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT || !buffer ||
+            !(buffer->GetUsage() & BufferUsageFlags::VertexBuffer) || offset >= buffer->GetSize() ||
+            offset > UINT_MAX || buffer->GetSize() - offset > UINT_MAX)
+            throw std::invalid_argument("D3D11 invalid vertex buffer slot, usage or offset");
+        bool replaced = false;
+        for (auto& bound : m_vertexBuffers) if (bound.first == binding) { bound.second = {buffer, offset}; replaced = true; break; }
+        if (!replaced) m_vertexBuffers.push_back({binding, {buffer, offset}});
+        if (m_currentPipeline) ApplyVertexBuffer(binding, buffer, offset);
+    }
+
+    void D3D11CommandBufferEncoder::ApplyVertexBuffer(uint32_t binding, const Ref<Buffer>& buffer, uint64_t offset)
+    {
         auto* d3dBuf = static_cast<D3D11Buffer*>(buffer.get());
+        const UINT stride = m_currentPipeline->GetVertexStride(binding);
+        if (!stride) return; // It is legal to retain a buffer for another pipeline.
         ID3D11Buffer* bufs[] = {d3dBuf->GetNativeBuffer()};
-        UINT strides[] = {m_currentVBStride};
+        UINT strides[] = {stride};
         UINT offsets[] = {static_cast<UINT>(offset)};
         m_context->IASetVertexBuffers(binding, 1, bufs, strides, offsets);
     }
@@ -178,19 +190,13 @@ namespace Cacao
     void D3D11CommandBufferEncoder::Draw(uint32_t vertexCount, uint32_t instanceCount,
         uint32_t firstVertex, uint32_t firstInstance)
     {
-        if (instanceCount > 1)
-            m_context->DrawInstanced(vertexCount, instanceCount, firstVertex, firstInstance);
-        else
-            m_context->Draw(vertexCount, firstVertex);
+        m_context->DrawInstanced(vertexCount, instanceCount, firstVertex, firstInstance);
     }
 
     void D3D11CommandBufferEncoder::DrawIndexed(uint32_t indexCount, uint32_t instanceCount,
         uint32_t firstIndex, int32_t vertexOffset, uint32_t firstInstance)
     {
-        if (instanceCount > 1)
-            m_context->DrawIndexedInstanced(indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
-        else
-            m_context->DrawIndexed(indexCount, firstIndex, vertexOffset);
+        m_context->DrawIndexedInstanced(indexCount, instanceCount, firstIndex, vertexOffset, firstInstance);
     }
 
     void D3D11CommandBufferEncoder::Dispatch(uint32_t x, uint32_t y, uint32_t z)
@@ -241,6 +247,7 @@ namespace Cacao
     void D3D11CommandBufferEncoder::TransitionImage(const Ref<Texture>& texture,
         ImageTransition transition, const ImageSubresourceRange& range)
     {
+        if(auto native=std::dynamic_pointer_cast<D3D11Texture>(texture))native->SetCurrentState(StateAfter(transition));
 #ifndef NDEBUG
         if (texture)
             m_transitionedTextures.insert(texture.get());
@@ -273,34 +280,39 @@ namespace Cacao
         auto* dstTex = static_cast<D3D11Texture*>(dstImage.get());
         if (!srcBuf || !dstTex || !dstTex->GetNativeTexture()) return;
 
-        void* mapped = srcBuf->Map();
-        if (!mapped) return;
-
-        for (auto& region : regions)
-        {
-            uint32_t subresource = D3D11CalcSubresource(
-                region.ImageSubresource.MipLevel,
-                region.ImageSubresource.BaseArrayLayer, dstImage->GetMipLevels());
-
-            const uint8_t* srcData = static_cast<const uint8_t*>(mapped) + region.BufferOffset;
-            uint32_t rowPitch = region.BufferRowLength > 0
-                ? region.BufferRowLength
-                : region.ImageExtentWidth * 4;
-
-            D3D11_BOX dstBox{};
-            dstBox.left = region.ImageOffsetX;
-            dstBox.top = region.ImageOffsetY;
-            dstBox.front = region.ImageOffsetZ;
-            dstBox.right = region.ImageOffsetX + region.ImageExtentWidth;
-            dstBox.bottom = region.ImageOffsetY + region.ImageExtentHeight;
-            dstBox.back = region.ImageOffsetZ + region.ImageExtentDepth;
-
-            m_context->UpdateSubresource(
-                dstTex->GetNativeTexture(), subresource,
-                &dstBox, srcData, rowPitch, 0);
+        for(const auto& r:regions) PortableTextureTransfer::Validate(*srcBuffer,*dstImage,r);
+        // D3D11 has no direct buffer-to-image transfer. Read the true buffer contents
+        // through a CPU-readable staging resource (never WRITE_DISCARD a live source).
+        ID3D11Buffer* source=srcBuf->GetNativeBuffer();
+        D3D11_BUFFER_DESC desc{};source->GetDesc(&desc);
+        auto* immediate=m_device->GetImmediateContext();
+        ComPtr<ID3D11Buffer> staging;
+        if(desc.Usage!=D3D11_USAGE_STAGING || !(desc.CPUAccessFlags&D3D11_CPU_ACCESS_READ)){
+            if(m_isDeferred)throw std::invalid_argument("D3D11 GPU-buffer texture copy requires a primary encoder");
+            desc.Usage=D3D11_USAGE_STAGING;desc.BindFlags=0;desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;desc.MiscFlags=0;desc.StructureByteStride=0;
+            CACAO_D3D11_CHECK(m_device->GetNativeDevice()->CreateBuffer(&desc,nullptr,&staging));
+            immediate->CopyResource(staging.Get(),source);source=staging.Get();
         }
-
-        srcBuf->Unmap();
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        CACAO_D3D11_CHECK(immediate->Map(source,0,D3D11_MAP_READ,0,&mapped));
+        try{
+            for(const auto& r:regions)
+            {
+                const auto l=PortableTextureTransfer::Validate(*srcBuffer,*dstImage,r);
+                if(l.rowStride>UINT_MAX||l.sliceStride>UINT_MAX)throw std::invalid_argument("D3D11 texture transfer pitch too large");
+                for(uint32_t layer=0;layer<l.layers;++layer)
+                {
+                    uint32_t sub=D3D11CalcSubresource(r.ImageSubresource.MipLevel,r.ImageSubresource.BaseArrayLayer+layer,dstImage->GetMipLevels());
+                    const uint8_t* srcData=static_cast<const uint8_t*>(mapped.pData)+r.BufferOffset+layer*l.depth*l.sliceStride;
+                    D3D11_BOX box{static_cast<UINT>(r.ImageOffsetX),static_cast<UINT>(r.ImageOffsetY),static_cast<UINT>(r.ImageOffsetZ),
+                        static_cast<UINT>(r.ImageOffsetX)+r.ImageExtentWidth,static_cast<UINT>(r.ImageOffsetY)+r.ImageExtentHeight,
+                        static_cast<UINT>(r.ImageOffsetZ)+r.ImageExtentDepth};
+                    m_context->UpdateSubresource(dstTex->GetNativeTexture(),sub,&box,srcData,
+                        static_cast<UINT>(l.rowStride),static_cast<UINT>(l.sliceStride));
+                }
+            }
+        }catch(...){immediate->Unmap(source,0);throw;}
+        immediate->Unmap(source,0);
     }
 
     void D3D11CommandBufferEncoder::CopyTexture2D(const Ref<Texture>& src, const Ref<Texture>& dst)

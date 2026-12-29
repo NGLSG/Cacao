@@ -8,6 +8,7 @@
 #include "Impls/Vulkan/VKSynchronization.h"
 #include "Impls/Vulkan/VKTexture.h"
 #include "Impls/Vulkan/VKQueue.h"
+#include <algorithm>
 namespace Cacao
 {
     Ref<VKSwapchain> VKSwapchain::Create(const Ref<Device>& device, const SwapchainCreateInfo& createInfo)
@@ -29,7 +30,14 @@ namespace Cacao
         auto pyDevice = m_device->GetHandle();
         vk::SwapchainCreateInfoKHR swapchainCreateInfo{};
         swapchainCreateInfo.imageArrayLayers = createInfo.ImageArrayLayers;
-        switch (createInfo.PresentMode)
+        const auto modes = createInfo.CompatibleSurface->GetSupportedPresentModes(device->GetParentAdapter());
+        if (std::find(modes.begin(), modes.end(), createInfo.PresentMode) == modes.end())
+        {
+            if (std::find(modes.begin(), modes.end(), PresentMode::Fifo) == modes.end())
+                throw std::runtime_error("Vulkan surface reports no FIFO presentation mode");
+            m_swapchainCreateInfo.PresentMode = PresentMode::Fifo;
+        }
+        switch (m_swapchainCreateInfo.PresentMode)
         {
         case PresentMode::Immediate:
             swapchainCreateInfo.presentMode = vk::PresentModeKHR::eImmediate;
@@ -169,6 +177,9 @@ namespace Cacao
         uint32_t graphicsFamily = m_device->GetParentAdapter()->FindQueueFamilyIndex(QueueType::Graphics);
         uint32_t presentFamily = std::dynamic_pointer_cast<VKSurface>(createInfo.CompatibleSurface)->
             GetPresentQueueFamilyIndex(device->GetParentAdapter());
+        const auto createdFamilies = m_device->GetAllQueueFamilyIndices();
+        if (std::find(createdFamilies.begin(), createdFamilies.end(), presentFamily) == createdFamilies.end())
+            throw std::runtime_error("Vulkan present queue family unavailable; create device using CompatibleSurface");
         if (graphicsFamily != presentFamily)
         {
             sharingMode = vk::SharingMode::eConcurrent;
@@ -203,6 +214,7 @@ namespace Cacao
             ivci.subresourceRange.layerCount = 1;
             vk::ImageView imageView = pyDevice.createImageView(ivci);
             m_imageViews.push_back(imageView);
+            m_backBuffers.push_back(nullptr);
         }
     }
     Result VKSwapchain::Present(const Ref<Queue>& queue,
@@ -268,6 +280,7 @@ namespace Cacao
     {
         if (index >= m_images.size() || index >= m_imageViews.size())
             throw std::out_of_range("VKSwapchain::GetBackBuffer: index out of range");
+        if(m_backBuffers[index])return m_backBuffers[index];
         TextureCreateInfo info{};
         info.Type = TextureType::Texture2D;
         info.Width = m_swapchainCreateInfo.Extent.width;
@@ -294,11 +307,12 @@ namespace Cacao
             usage |= TextureUsageFlags::Storage;
         }
         info.Usage = usage;
-        info.InitialState = ResourceState::Present;
+        info.InitialState = ResourceState::Undefined;
         info.SampleCount = SampleCount::Count1;
         info.Name = "SwapchainBackBuffer";
         info.InitialData = nullptr;
-        return VKTexture::CreateFromSwapchainImage(m_images[index], m_imageViews[index], info);
+        m_backBuffers[index]=VKTexture::CreateFromSwapchainImage(m_images[index],m_imageViews[index],info);
+        return m_backBuffers[index];
     }
     Extent2D VKSwapchain::GetExtent() const
     {
@@ -327,6 +341,7 @@ namespace Cacao
     {
         if (m_device)
         {
+            m_backBuffers.clear();
             auto deviceHandle = m_device->GetHandle();
             for (auto& imageView : m_imageViews)
             {

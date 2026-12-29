@@ -95,17 +95,27 @@ namespace Cacao
         void Merge(std::span<const Ref<PipelineCache>>) override {}
     };
 
+    struct WGPUVertexSemantic
+    {
+        std::string Semantic;
+        uint32_t SemanticIndex=0;
+        uint32_t CanonicalLocation=0;
+        uint32_t Location=UINT32_MAX;
+    };
     class CACAO_API WGPUShaderModule : public ShaderModule
     {
     private:
         ShaderBlob m_blob;
         ShaderCreateInfo m_info;
+        std::vector<WGPUVertexSemantic> m_vertexSemantics;
     public:
         WGPUShaderModule(const ShaderBlob& blob, const ShaderCreateInfo& info);
         ~WGPUShaderModule() override = default;
         const std::string& GetEntryPoint() const override { return m_info.EntryPoint; }
         ShaderStage GetStage() const override { return m_info.Stage; }
         const ShaderBlob& GetBlob() const override { return m_blob; }
+        void SetVertexSemantics(std::vector<WGPUVertexSemantic> inputs){m_vertexSemantics=std::move(inputs);}
+        const std::vector<WGPUVertexSemantic>& GetVertexSemantics() const{return m_vertexSemantics;}
     };
 }
 

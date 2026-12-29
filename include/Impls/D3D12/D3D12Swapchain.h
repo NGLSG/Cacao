@@ -14,6 +14,7 @@ namespace Cacao
         std::vector<Ref<Texture>> m_backBuffers;
         Ref<Device> m_device;
         SwapchainCreateInfo m_createInfo;
+        UINT m_creationFlags = 0;
         uint32_t m_currentBackBufferIndex = 0;
         bool m_hasAcquiredImage = false;
 
@@ -26,6 +27,7 @@ namespace Cacao
     public:
         D3D12Swapchain(const Ref<Device>& device, const SwapchainCreateInfo& info);
         ~D3D12Swapchain() override;
+        IDXGISwapChain4* GetNativeSwapchain() const { return m_swapchain.Get(); }
 
         Result Present(const Ref<Queue>& queue, const Ref<Synchronization>& sync,
                       uint32_t frameIndex) override;

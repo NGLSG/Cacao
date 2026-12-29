@@ -41,16 +41,16 @@ namespace Cacao
         auto d3dBuffer = std::dynamic_pointer_cast<D3D12Buffer>(info.Buffer);
         if (!d3dDevice || !d3dBuffer) return;
 
-        uint64_t resHash = reinterpret_cast<uint64_t>(d3dBuffer->GetHandle()) ^ info.Offset ^ info.Size;
-        if (m_bindingHashes[info.Binding] == resHash) return;
-        m_bindingHashes[info.Binding] = resHash;
-        m_dirty = true;
+        if(info.Offset>=d3dBuffer->GetSize())throw std::invalid_argument("D3D12 buffer descriptor offset out of range");
+        if(info.Size!=UINT64_MAX&&(!info.Size||info.Size>d3dBuffer->GetSize()-info.Offset))
+            throw std::invalid_argument("D3D12 buffer descriptor size out of range");
+        m_resourceOwners[info.Binding]=d3dBuffer;
 
         D3D12_CPU_DESCRIPTOR_HANDLE dest = m_cbvSrvUavCpu;
         dest.ptr += slot->slot * m_cbvSrvUavDescSize;
 
         uint64_t stride = info.Stride > 0 ? info.Stride : 1;
-        uint64_t bufSize = (info.Size == UINT64_MAX) ? d3dBuffer->GetSize() : info.Size;
+        uint64_t bufSize = (info.Size == UINT64_MAX) ? d3dBuffer->GetSize()-info.Offset : info.Size;
         uint64_t firstElement = info.Offset / stride;
         uint64_t numElements = bufSize / stride;
 
@@ -67,6 +67,7 @@ namespace Cacao
         }
         else if (info.Type == DescriptorType::UniformBuffer || info.Type == DescriptorType::UniformBufferDynamic)
         {
+            if(info.Offset%256||bufSize>65536)throw std::invalid_argument("D3D12 uniform descriptor offset must be aligned to 256 bytes and size <= 64 KiB");
             D3D12_CONSTANT_BUFFER_VIEW_DESC cbvDesc = {};
             cbvDesc.BufferLocation = d3dBuffer->GetHandle()->GetGPUVirtualAddress() + info.Offset;
             cbvDesc.SizeInBytes = static_cast<UINT>((bufSize + 255) & ~255);
@@ -82,6 +83,9 @@ namespace Cacao
         auto d3dDevice = std::dynamic_pointer_cast<D3D12Device>(m_device);
         auto d3dView = std::dynamic_pointer_cast<D3D12TextureView>(info.TextureView);
         if (!d3dDevice || !d3dView) return;
+        auto texture=d3dView->GetTexture();
+        if(!texture)throw std::invalid_argument("D3D12 sampled descriptor texture expired");
+        m_resourceOwners[info.Binding]=texture;
 
         D3D12_CPU_DESCRIPTOR_HANDLE srcHandle = {};
         if (info.Type == DescriptorType::StorageImage && d3dView->HasUAV()) {
@@ -108,14 +112,8 @@ namespace Cacao
             uavDesc.Texture2D.MipSlice = viewDesc.BaseMipLevel;
             d3dDevice->GetHandle()->CreateUnorderedAccessView(
                 d3dTexture->GetHandle(), nullptr, &uavDesc, dest);
-            m_dirty = true;
             return;
         }
-
-        uint64_t resHash = srcHandle.ptr;
-        if (m_bindingHashes[info.Binding] == resHash) return;
-        m_bindingHashes[info.Binding] = resHash;
-        m_dirty = true;
 
         d3dDevice->GetHandle()->CopyDescriptorsSimple(1, dest, srcHandle,
                                                        D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
@@ -130,11 +128,7 @@ namespace Cacao
         auto d3dSampler = std::dynamic_pointer_cast<D3D12Sampler>(info.Sampler);
         if (!d3dDevice || !d3dSampler) return;
 
-        uint64_t resHash = d3dSampler->GetCPUHandle().ptr;
-        if (m_bindingHashes[info.Binding] == resHash) return;
-        m_bindingHashes[info.Binding] = resHash;
-        m_dirty = true;
-
+        m_resourceOwners[info.Binding]=d3dSampler;
         D3D12_CPU_DESCRIPTOR_HANDLE dest = m_samplerCpu;
         dest.ptr += slot->slot * m_samplerDescSize;
 
@@ -153,7 +147,6 @@ namespace Cacao
         auto* d3dAS = static_cast<const D3D12AccelerationStructure*>(info.AccelerationStructureHandle);
         if (!d3dAS) return;
 
-        m_dirty = true;
 
         D3D12_CPU_DESCRIPTOR_HANDLE dest = m_cbvSrvUavCpu;
         dest.ptr += slot->slot * m_cbvSrvUavDescSize;

@@ -503,6 +503,8 @@ CACAO_C_API CacaoResult CACAO_CALL cacao_queue_wait_idle(CacaoQueue queue);
 
 CACAO_C_API void CACAO_CALL cacao_surface_release(CacaoSurface surface);
 CACAO_C_API CacaoResult CACAO_CALL cacao_surface_get_capabilities(CacaoSurface surface, CacaoAdapter adapter, CacaoSurfaceCapabilities* out_caps);
+/* Query with NULL modes to obtain the required count, then supply capacity in *inout_count. */
+CACAO_C_API CacaoResult CACAO_CALL cacao_surface_get_supported_present_modes(CacaoSurface surface, CacaoAdapter adapter, uint32_t* out_modes, uint32_t* inout_count);
 
 CACAO_C_API void CACAO_CALL cacao_swapchain_release(CacaoSwapchain swapchain);
 CACAO_C_API CacaoResult CACAO_CALL cacao_swapchain_acquire_next_image(CacaoSwapchain swapchain, CacaoSynchronization sync, uint32_t frame_index, uint32_t* out_image_index);
@@ -511,6 +513,8 @@ CACAO_C_API CacaoResult CACAO_CALL cacao_swapchain_get_back_buffer(CacaoSwapchai
 CACAO_C_API CacaoResult CACAO_CALL cacao_swapchain_get_image_count(CacaoSwapchain swapchain, uint32_t* out_count);
 CACAO_C_API CacaoResult CACAO_CALL cacao_swapchain_get_extent(CacaoSwapchain swapchain, CacaoExtent2D* out_extent);
 CACAO_C_API CacaoResult CACAO_CALL cacao_swapchain_get_format(CacaoSwapchain swapchain, uint32_t* out_format);
+/* Returns the effective backend presentation mode, not the requested mode. */
+CACAO_C_API CacaoResult CACAO_CALL cacao_swapchain_get_present_mode(CacaoSwapchain swapchain, uint32_t* out_mode);
 
 CACAO_C_API void CACAO_CALL cacao_sync_release(CacaoSynchronization sync);
 CACAO_C_API CacaoResult CACAO_CALL cacao_sync_wait_for_frame(CacaoSynchronization sync, uint32_t frame_index);

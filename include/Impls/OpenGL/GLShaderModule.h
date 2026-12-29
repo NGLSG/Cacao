@@ -5,6 +5,11 @@
 
 namespace Cacao
 {
+    struct GLSamplerPair
+    {
+        uint32_t textureSet,textureBinding,samplerSet,samplerBinding;
+        std::string uniform;
+    };
     class CACAO_API GLShaderModule final : public ShaderModule
     {
     public:
@@ -18,6 +23,7 @@ namespace Cacao
 
         GLuint GetProgram() const { return m_program; }
         bool IsValid() const { return m_valid; }
+        const std::vector<GLSamplerPair>& GetSamplerPairs() const { return m_pairs; }
 
     private:
         GLuint m_program = 0;
@@ -26,6 +32,7 @@ namespace Cacao
         GLuint m_compShader = 0;
         bool m_valid = false;
         ShaderBlob m_blob;
+        std::vector<GLSamplerPair> m_pairs;
         ShaderStage m_stage = ShaderStage::Vertex;
         std::string m_entryPoint = "main";
 

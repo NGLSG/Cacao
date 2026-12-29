@@ -72,7 +72,7 @@ namespace Cacao
                 GetPresentQueueFamilyIndex(adapter);
         std::vector<vk::DeviceQueueCreateInfo> queueCreateInfos;
         std::vector<std::vector<float>> prioritiesStorage;
-        prioritiesStorage.reserve(createInfo.QueueRequests.size());
+        prioritiesStorage.reserve(createInfo.QueueRequests.size()+1);
         for (const auto& queueRequest : createInfo.QueueRequests)
         {
             uint32_t queueFamilyIndex = std::dynamic_pointer_cast<VKAdapter>(adapter)->FindQueueFamilyIndex(
@@ -84,6 +84,17 @@ namespace Cacao
             queueCreateInfo.pQueuePriorities = prioritiesStorage.back().data();
             queueCreateInfos.push_back(queueCreateInfo);
             m_queueFamilyIndices.push_back(queueFamilyIndex);
+        }
+        if (presentQueueFamily >= 0 &&
+            std::find(m_queueFamilyIndices.begin(), m_queueFamilyIndices.end(), static_cast<uint32_t>(presentQueueFamily)) == m_queueFamilyIndices.end())
+        {
+            prioritiesStorage.push_back({1.0f});
+            vk::DeviceQueueCreateInfo presentInfo{};
+            presentInfo.queueFamilyIndex = static_cast<uint32_t>(presentQueueFamily);
+            presentInfo.queueCount = 1;
+            presentInfo.pQueuePriorities = prioritiesStorage.back().data();
+            queueCreateInfos.push_back(presentInfo);
+            m_queueFamilyIndices.push_back(presentInfo.queueFamilyIndex);
         }
         vk::PhysicalDeviceFeatures features10{};
         vk::PhysicalDeviceVulkan12Features features12{};

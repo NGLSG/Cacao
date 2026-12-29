@@ -1,4 +1,5 @@
 #include "Impls/D3D12/D3D12Swapchain.h"
+#include "../DXGIPresentation.h"
 #include "Impls/D3D12/D3D12Device.h"
 #include "Impls/D3D12/D3D12Adapter.h"
 #include "Impls/D3D12/D3D12Instance.h"
@@ -24,6 +25,10 @@ namespace Cacao
         swapchainDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
         swapchainDesc.BufferCount = info.MinImageCount;
         swapchainDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        const bool tearing = DXGIPresentation::SupportsTearing(d3dInstance->GetFactory());
+        m_createInfo.PresentMode = DXGIPresentation::SelectMode(info.PresentMode, tearing);
+        m_creationFlags = DXGIPresentation::CreationFlags(tearing);
+        swapchainDesc.Flags = m_creationFlags;
 
         HWND hwnd = nullptr;
         if (info.CompatibleSurface)
@@ -46,6 +51,7 @@ namespace Cacao
             }
             else if (swapchain1)
             {
+                d3dInstance->GetFactory()->MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
                 hr = swapchain1.As(&m_swapchain);
                 if (FAILED(hr))
                     m_swapchain.Reset();
@@ -56,7 +62,18 @@ namespace Cacao
             CreateBackBuffers();
     }
 
-    D3D12Swapchain::~D3D12Swapchain() = default;
+    D3D12Swapchain::~D3D12Swapchain()
+    {
+        // The application's render fence is signalled before Present. The
+        // swapchain resources cannot be released until the presentation work
+        // queued after it is also complete.
+        if(m_swapchain&&m_device){
+            try{auto queue=m_device->GetQueue(QueueType::Graphics,0);if(queue)queue->WaitIdle();}
+            catch(const std::exception& e){fprintf(stderr,"D3D12 swapchain drain failed: %s\n",e.what());}
+        }
+        m_backBuffers.clear();
+        m_swapchain.Reset();
+    }
 
     void D3D12Swapchain::CreateBackBuffers()
     {
@@ -91,9 +108,11 @@ namespace Cacao
             return Result::Error;
 
         UINT syncInterval = (m_createInfo.PresentMode == PresentMode::Immediate) ? 0 : 1;
-        HRESULT hr = m_swapchain->Present(syncInterval, 0);
+        HRESULT hr = m_swapchain->Present(syncInterval,
+            DXGIPresentation::PresentFlags(m_swapchain.Get(), syncInterval, m_creationFlags));
         m_hasAcquiredImage = false;
 
+        if (hr == DXGI_STATUS_OCCLUDED) return Result::Suboptimal;
         if (SUCCEEDED(hr)) return Result::Success;
         if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET)
         {
@@ -121,7 +140,7 @@ namespace Cacao
 
     Result D3D12Swapchain::AcquireNextImage(const Ref<Synchronization>& sync, int idx, int& out)
     {
-        if (!m_swapchain)
+        if (!m_swapchain || m_hasAcquiredImage)
             return Result::Error;
 
         out = static_cast<int>(m_swapchain->GetCurrentBackBufferIndex());

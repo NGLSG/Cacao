@@ -28,6 +28,7 @@ namespace Cacao
         Ref<D3D11Device> m_device;
         ComPtr<IDXGISwapChain1> m_swapchain;
         std::vector<Ref<Texture>> m_backBuffers;
+        UINT m_creationFlags = 0;
         uint32_t m_imageCount = 2;
         uint32_t m_currentImage = 0;
         Extent2D m_extent{};

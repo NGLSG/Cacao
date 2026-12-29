@@ -14,6 +14,7 @@ namespace Cacao
         vk::SwapchainKHR& GetVulkanSwapchain() { return m_swapchain; }
         std::vector<vk::Image> m_images;
         std::vector<vk::ImageView> m_imageViews;
+        mutable std::vector<Ref<Texture>> m_backBuffers;
         Ref<VKDevice> m_device;
         SwapchainCreateInfo m_swapchainCreateInfo;
         uint32_t m_currentImageIndex = 0;

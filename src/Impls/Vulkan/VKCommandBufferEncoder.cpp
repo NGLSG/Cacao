@@ -1,4 +1,6 @@
 #include "Impls/Vulkan/VKCommandBufferEncoder.h"
+#include "../../PortableResourceState.h"
+#include "../../PortableTextureTransfer.h"
 #include "Impls/Vulkan/VKCommon.h"
 #include "Device.h"
 #include "Texture.h"
@@ -444,9 +446,9 @@ namespace Cacao
     {
         m_commandBuffer.setViewport(0, vk::Viewport(
                                         viewport.X,
-                                        viewport.Y,
+                                        viewport.Y + viewport.Height,
                                         viewport.Width,
-                                        viewport.Height,
+                                        -viewport.Height,
                                         viewport.MinDepth,
                                         viewport.MaxDepth
                                     ));
@@ -463,9 +465,10 @@ namespace Cacao
     void VKCommandBufferEncoder::BindVertexBuffer(uint32_t binding, const Ref<Buffer>& buffer,
                                                   uint64_t offset)
     {
-        m_commandBuffer.bindVertexBuffers(binding,
-                                          static_cast<VKBuffer*>(buffer.get())->GetHandle(),
-                                          offset);
+        auto vkBuffer = std::dynamic_pointer_cast<VKBuffer>(buffer);
+        if (!vkBuffer || !(buffer->GetUsage() & BufferUsageFlags::VertexBuffer) || offset >= buffer->GetSize())
+            throw std::invalid_argument("Vulkan invalid vertex buffer or offset");
+        m_commandBuffer.bindVertexBuffers(binding, vkBuffer->GetHandle(), offset);
     }
 
     void VKCommandBufferEncoder::BindIndexBuffer(const Ref<Buffer>& buffer, uint64_t offset,
@@ -906,6 +909,8 @@ namespace Cacao
         ImageTransition transition,
         const ImageSubresourceRange& range)
     {
+        if(!texture)throw std::invalid_argument("Vulkan image transition requires texture");
+        std::static_pointer_cast<VKTexture>(texture)->SetCurrentState(StateAfter(transition));
         const auto& params = kImageTransitionLUT[static_cast<uint8_t>(transition)];
         VkImageMemoryBarrier barrier;
         barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;

@@ -82,7 +82,9 @@ namespace Cacao
 #ifndef NDEBUG
         std::unordered_set<const Texture*> m_transitionedTextures;
 #endif
-        UINT m_currentVBStride = 0;
+        Ref<class D3D11GraphicsPipeline> m_currentPipeline;
+        std::vector<std::pair<uint32_t, std::pair<Ref<Buffer>, uint64_t>>> m_vertexBuffers;
+        void ApplyVertexBuffer(uint32_t binding, const Ref<Buffer>& buffer, uint64_t offset);
     };
 }
 #endif

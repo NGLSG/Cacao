@@ -43,6 +43,7 @@ namespace Cacao
             return true;
         case DeviceFeature::VariableRateShading:
         {
+            D3D12Instance::BeginDeviceCreation();
             ComPtr<ID3D12Device> device;
             D3D12_FEATURE_DATA_D3D12_OPTIONS6 options{};
             return SUCCEEDED(D3D12CreateDevice(m_adapter.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&device))) &&
@@ -55,6 +56,7 @@ namespace Cacao
         case DeviceFeature::RayTracingQuery:
         case DeviceFeature::AccelerationStructure:
         {
+            D3D12Instance::BeginDeviceCreation();
             ComPtr<ID3D12Device5> tempDevice;
             if (SUCCEEDED(D3D12CreateDevice(m_adapter.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&tempDevice))))
             {
@@ -78,6 +80,7 @@ namespace Cacao
     DeviceLimits D3D12Adapter::QueryLimits() const
     {
         DeviceLimits limits;
+        D3D12Instance::BeginDeviceCreation();
         ComPtr<ID3D12Device> tempDevice;
         if (FAILED(D3D12CreateDevice(m_adapter.Get(), D3D_FEATURE_LEVEL_12_0, IID_PPV_ARGS(&tempDevice))))
             return limits;

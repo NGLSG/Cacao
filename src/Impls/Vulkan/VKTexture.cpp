@@ -109,6 +109,7 @@ namespace Cacao
     {
         m_image = image;
         m_createInfo = info;
+        m_currentState=info.InitialState;
         m_imageView = imageView;
     }
     Ref<VKTexture> VKTexture::CreateFromSwapchainImage(const vk::Image& image, const vk::ImageView& imageView,
@@ -119,7 +120,7 @@ namespace Cacao
         return texture;
     }
     VKTexture::VKTexture(const Ref<Device>& device, const VmaAllocator& allocator, const TextureCreateInfo& info)
-        : m_device(device), m_allocator(allocator), m_createInfo(info)
+        : m_device(device), m_allocator(allocator), m_createInfo(info),m_currentState(info.InitialState)
     {
         if (!m_device)
         {
@@ -243,7 +244,7 @@ namespace Cacao
     TextureType VKTexture::GetType() const { return m_createInfo.Type; }
     SampleCount VKTexture::GetSampleCount() const { return m_createInfo.SampleCount; }
     TextureUsageFlags VKTexture::GetUsage() const { return m_createInfo.Usage; }
-    ResourceState VKTexture::GetCurrentState() const { return m_createInfo.InitialState; }
+    ResourceState VKTexture::GetCurrentState() const {return m_currentState;}
     Ref<CacaoTextureView> VKTexture::CreateView(const TextureViewDesc& desc)
     {
         return VKTextureView::Create(shared_from_this(), desc);

@@ -22,6 +22,7 @@ namespace Cacao
     public:
         VKSurface(const Ref<VKInstance>& instance, const vk::SurfaceKHR& surface);
         ~VKSurface() override;
+        VkSurfaceKHR GetNativeSurface() const { return static_cast<VkSurfaceKHR>(m_surface); }
         SurfaceCapabilities GetCapabilities(const Ref<Adapter>& adapter) override;
         std::vector<SurfaceFormat> GetSupportedFormats(const Ref<Adapter>& adapter) override;
         std::vector<PresentMode> GetSupportedPresentModes(const Ref<Adapter>& adapter) override;

@@ -63,8 +63,10 @@ namespace Cacao
         switch (feature)
         {
         case DeviceFeature::SamplerAnisotropy:
-        case DeviceFeature::TextureCompressionBC:
-            return true;
+        case DeviceFeature::IndependentBlending:return true;
+        case DeviceFeature::TextureCompressionBC:return wgpuAdapterHasFeature(m_adapter,WGPUFeatureName_TextureCompressionBC);
+        case DeviceFeature::ShaderFloat16:return wgpuAdapterHasFeature(m_adapter,WGPUFeatureName_ShaderF16);
+        case DeviceFeature::SubgroupOperations:return wgpuAdapterHasFeature(m_adapter,WGPUFeatureName_Subgroups);
         default:
             return false;
         }
@@ -86,6 +88,9 @@ namespace Cacao
         result.maxUniformBufferSize = static_cast<uint32_t>(limits.maxUniformBufferBindingSize);
         result.maxStorageBufferSize = static_cast<uint32_t>(limits.maxStorageBufferBindingSize);
         result.maxSamplerAnisotropy = 16;
+        result.maxPushConstantsSize = 0;
+        result.maxViewports = 1;
+        result.maxColorAttachments = limits.maxColorAttachments;
         result.maxBufferSize = limits.maxBufferSize;
         return result;
     }

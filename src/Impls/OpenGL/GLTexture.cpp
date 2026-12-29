@@ -29,7 +29,7 @@ namespace Cacao
 
     // --- GLTexture ---
     GLTexture::GLTexture(const Ref<Device>& device, const TextureCreateInfo& info)
-        : m_device(device), m_createInfo(info)
+        : m_device(device),m_createInfo(info),m_currentState(info.InitialState)
     {
         m_target = (info.Type == TextureType::Texture3D) ? GL_TEXTURE_3D
                  : (info.ArrayLayers > 1) ? GL_TEXTURE_2D_ARRAY
@@ -81,7 +81,7 @@ namespace Cacao
     TextureType GLTexture::GetType() const { return m_createInfo.Type; }
     SampleCount GLTexture::GetSampleCount() const { return m_createInfo.SampleCount; }
     TextureUsageFlags GLTexture::GetUsage() const { return m_createInfo.Usage; }
-    ResourceState GLTexture::GetCurrentState() const { return ResourceState::Undefined; }
+    ResourceState GLTexture::GetCurrentState() const {return m_currentState;}
 
     Ref<CacaoTextureView> GLTexture::CreateView(const TextureViewDesc& desc)
     {

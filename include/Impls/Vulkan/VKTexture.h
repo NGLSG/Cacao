@@ -50,6 +50,7 @@ namespace Cacao
         VmaAllocationInfo m_allocationInfo;
         Ref<Device> m_device;
         TextureCreateInfo m_createInfo;
+        ResourceState m_currentState=ResourceState::Undefined;
     public:
         VKTexture(const vk::Image& image, const vk::ImageView& imageView, const TextureCreateInfo& info);
         static Ref<VKTexture> CreateFromSwapchainImage(const vk::Image& image, const vk::ImageView& imageView,
@@ -67,6 +68,7 @@ namespace Cacao
         SampleCount GetSampleCount() const override;
         TextureUsageFlags GetUsage() const override;
         ResourceState GetCurrentState() const override;
+        void SetCurrentState(ResourceState state){m_currentState=state;}
         Ref<CacaoTextureView> CreateView(const TextureViewDesc& desc) override;
         ~VKTexture() override;
         Ref<CacaoTextureView> GetDefaultView() override;

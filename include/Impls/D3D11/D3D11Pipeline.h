@@ -14,6 +14,9 @@ namespace Cacao
 
         ID3D11VertexShader* GetVertexShader() const { return m_vs.Get(); }
         ID3D11PixelShader* GetPixelShader() const { return m_ps.Get(); }
+        ID3D11GeometryShader* GetGeometryShader() const { return m_gs.Get(); }
+        const float* GetBlendConstants() const { return m_blendConstants; }
+        UINT GetSampleMask() const { return m_sampleMask; }
         ID3D11InputLayout* GetInputLayout() const { return m_inputLayout.Get(); }
         ID3D11RasterizerState* GetRasterizerState() const { return m_rasterState.Get(); }
         ID3D11DepthStencilState* GetDepthStencilState() const { return m_depthStencilState.Get(); }
@@ -33,11 +36,17 @@ namespace Cacao
         ComPtr<ID3D11BlendState> m_blendState;
         D3D11_PRIMITIVE_TOPOLOGY m_topology = D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
         Ref<PipelineLayout> m_layout;
-        UINT m_vertexStride = 0;
+        std::vector<VertexInputBinding> m_vertexBindings;
         UINT m_stencilReference = 0;
+        UINT m_sampleMask = UINT_MAX;
+        float m_blendConstants[4]{};
 
     public:
-        UINT GetVertexStride() const { return m_vertexStride; }
+        UINT GetVertexStride(uint32_t binding = 0) const
+        {
+            for (auto& b : m_vertexBindings) if (b.Binding == binding) return b.Stride;
+            return 0;
+        }
     };
 
     class CACAO_API D3D11ComputePipeline : public ComputePipeline

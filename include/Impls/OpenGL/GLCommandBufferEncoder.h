@@ -2,6 +2,7 @@
 #define CACAO_GLCOMMANDBUFFERENCODER_H
 #include "CommandBufferEncoder.h"
 #include "GLCommon.h"
+#include "GLShaderModule.h"
 #include <vector>
 #include <functional>
 #include <unordered_set>
@@ -16,6 +17,7 @@ namespace Cacao
         static constexpr size_t INITIAL_COMMAND_CAPACITY = 256;
 
         GLCommandBufferEncoder(CommandBufferType type);
+        ~GLCommandBufferEncoder() override;
         static Ref<GLCommandBufferEncoder> Create(CommandBufferType type);
 
         void Free() override {}
@@ -98,9 +100,19 @@ namespace Cacao
         CommandBufferType m_type;
         bool m_recording = false;
         GLuint m_fbo = 0;
+        uint32_t m_previousColorAttachmentCount=0;
+        uint32_t m_framebufferHeight=0;
         GLuint m_vao = 0;
         GLenum m_currentIndexType = GL_UNSIGNED_SHORT;
         GLenum m_currentTopology = GL_TRIANGLES;
+        uint64_t m_indexBufferOffset = 0;
+        Ref<class GLGraphicsPipeline> m_currentPipeline;
+        Ref<class GLComputePipeline> m_currentCompute;
+        std::vector<Ref<class GLBindingGroup>> m_graphicsSets,m_computeSets;
+        void ApplyPairs(GLuint program,const std::vector<GLSamplerPair>& pairs,const std::vector<Ref<class GLBindingGroup>>& groups);
+        std::vector<std::pair<uint32_t, std::pair<Ref<Buffer>, uint64_t>>> m_vertexBuffers;
+        std::vector<uint32_t> m_enabledAttributes;
+        void ApplyVertexBuffer(uint32_t binding, const Ref<Buffer>& buffer, uint64_t offset);
 
 #ifndef NDEBUG
         std::unordered_set<const Texture*> m_transitionedTextures;

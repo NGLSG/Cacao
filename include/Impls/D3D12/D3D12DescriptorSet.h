@@ -34,12 +34,12 @@ namespace Cacao
 
         std::vector<SlotInfo> m_bindingMap;
 
-        ID3D12DescriptorHeap* m_cbvSrvUavHeap = nullptr;
-        ID3D12DescriptorHeap* m_samplerHeap = nullptr;
+        ComPtr<ID3D12DescriptorHeap> m_cbvSrvUavHeap;
+        ComPtr<ID3D12DescriptorHeap> m_samplerHeap;
 
-        std::unordered_map<uint32_t, uint64_t> m_bindingHashes;
-        uint64_t m_cachedHash = 0;
-        bool m_dirty = true;
+        // Descriptors contain native addresses; keep each owning resource
+        // alive and never identify it by a reusable CPU descriptor handle.
+        std::unordered_map<uint32_t,Ref<void>> m_resourceOwners;
 
         const SlotInfo* FindSlot(uint32_t binding) const;
 
@@ -56,8 +56,8 @@ namespace Cacao
         D3D12_GPU_DESCRIPTOR_HANDLE GetSamplerGPUHandle() const { return m_samplerGpu; }
         bool HasCBVSRVUAV() const { return m_cbvSrvUavCount > 0; }
         bool HasSamplers() const { return m_samplerCount > 0; }
-        ID3D12DescriptorHeap* GetCBVSRVUAVHeap() const { return m_cbvSrvUavHeap; }
-        ID3D12DescriptorHeap* GetSamplerHeap() const { return m_samplerHeap; }
+        ID3D12DescriptorHeap* GetCBVSRVUAVHeap() const { return m_cbvSrvUavHeap.Get(); }
+        ID3D12DescriptorHeap* GetSamplerHeap() const { return m_samplerHeap.Get(); }
 
         void Update() override {}
         void WriteBuffer(const BufferWriteInfo& info) override;

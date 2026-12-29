@@ -3,9 +3,20 @@
 #include "Impls/D3D12/D3D12Surface.h"
 #include <ShaderCompiler.h>
 #include <d3d12sdklayers.h>
+#include <mutex>
 
 namespace Cacao
 {
+    namespace {
+        std::mutex validationMutex;
+        bool debugLayerEnabled=false;
+        bool devicesStarted=false;
+    }
+    void D3D12Instance::BeginDeviceCreation()
+    {
+        std::lock_guard guard(validationMutex);devicesStarted=true;
+    }
+
     BackendType D3D12Instance::GetType() const { return BackendType::DirectX12; }
 
     bool D3D12Instance::Initialize(const InstanceCreateInfo& createInfo)
@@ -19,15 +30,17 @@ namespace Cacao
             if (f == InstanceFeature::ValidationLayer) { enableValidation = true; break; }
         }
 
-        if (enableValidation)
         {
-            ComPtr<ID3D12Debug3> debugController;
-            if (SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debugController))))
-            {
-                debugController->EnableDebugLayer();
-                m_debugEnabled = true;
-                dxgiFlags |= DXGI_CREATE_FACTORY_DEBUG;
+            std::lock_guard guard(validationMutex);
+            if(enableValidation&&!debugLayerEnabled){
+                if(devicesStarted)throw std::runtime_error("D3D12 validation must be enabled before creating the first D3D12 device");
+                ComPtr<ID3D12Debug3> debugController;
+                if(SUCCEEDED(D3D12GetDebugInterface(IID_PPV_ARGS(&debugController)))){
+                    debugController->EnableDebugLayer();debugLayerEnabled=true;
+                }
             }
+            m_debugEnabled=debugLayerEnabled;
+            if(m_debugEnabled)dxgiFlags|=DXGI_CREATE_FACTORY_DEBUG;
         }
 
         HRESULT hr = CreateDXGIFactory2(dxgiFlags, IID_PPV_ARGS(&m_factory));
