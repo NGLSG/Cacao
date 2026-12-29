@@ -173,6 +173,7 @@ swapchain->Present(queue, sync, frame);
 - [中文 API 参考](docs/zh/api-reference.md)
 - [中文架构说明](docs/zh/architecture.md)
 - [中文后端说明](docs/zh/backend-notes.md)
+- [WebGPU 队列完成与延迟测试](docs/zh/webgpu-queue.md)
 - [中文着色器指南](docs/zh/shader-guide.md)
 - [English tutorial](docs/tutorial.md)
 - [Getting started](docs/getting-started.md)

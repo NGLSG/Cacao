@@ -246,7 +246,7 @@ jobs:
           -DCACAO_BACKEND_WEBGPU=ON
 
       - name: Build
-        run: cmake --build build --target Cacao slang-glslang PortableSceneTest BackendPresentationVertexTest
+        run: cmake --build build --target Cacao slang-glslang PortableSceneTest BackendPresentationVertexTest WebGPUQueueCompletionTest
 
       - name: Package Windows x64
         shell: pwsh
@@ -260,10 +260,10 @@ jobs:
           Copy-Item 'build/Release/include/slang*.h' "$stage/include/"
           Copy-Item 'LICENSE', 'README.md' $stage
           Copy-Item 'docs/backend-notes.md' "$stage/docs/"
-          Copy-Item 'docs/zh/backend-notes.md' "$stage/docs/zh/"
-          Copy-Item 'tests/portable_scene.cpp', 'tests/portable_scene.slang', 'tests/portable_scene_compare.py' "$stage/examples/"
+          Copy-Item 'docs/zh/backend-notes.md', 'docs/zh/webgpu-queue.md' "$stage/docs/zh/"
+          Copy-Item 'tests/portable_scene.cpp', 'tests/portable_scene.slang', 'tests/portable_scene_compare.py', 'tests/webgpu_queue_completion.cpp', 'tests/webgpu_queue_report.py' "$stage/examples/"
           Copy-Item 'tests/portable_scene.slang', 'tests/backend_presentation_vertex.slang' "$stage/bin/"
-          Copy-Item 'build/Cacao.dll', 'build/PortableSceneTest.exe', 'build/BackendPresentationVertexTest.exe' "$stage/bin/"
+          Copy-Item 'build/Cacao.dll', 'build/PortableSceneTest.exe', 'build/BackendPresentationVertexTest.exe', 'build/WebGPUQueueCompletionTest.exe' "$stage/bin/"
           $cacaoLib = Get-ChildItem 'build' -Recurse -Filter 'Cacao.lib' -File | Select-Object -First 1
           $slangDll = Get-ChildItem 'build' -Recurse -Filter 'slang-compiler.dll' -File | Select-Object -First 1
           $slangLib = Get-ChildItem 'build' -Recurse -Filter 'slang-compiler.lib' -File | Select-Object -First 1
@@ -302,7 +302,7 @@ jobs:
           Public Cacao.hpp/CacaoEasy.h and Cacao.lib allow writing one portable raster application.
           Colocate bin runtime DLLs; a Windows MSVC runtime and appropriate GPU driver/loader are required.
           Native Vulkan example interop additionally needs Vulkan SDK headers/import library.
-          The portable scene executable and shader are included for real GPU verification on the target machine.
+          The portable scene and WebGPU queue completion executables and source are included for real GPU verification on the target machine.
           Hosted CI checks the packaged public SDK without assuming any GPU is available.
           '@ | Set-Content "$stage/PREBUILT.txt" -Encoding utf8
           Compress-Archive -Path $stage -DestinationPath 'dist/Cacao-windows-x64.zip' -Force
@@ -317,6 +317,8 @@ jobs:
           $sdk = Join-Path $check 'Cacao-windows-x64'
           & cl.exe /nologo /EHsc /std:c++20 "/I$sdk/include" 'tests/windows_sdk_smoke.cpp' "/Fo$check/smoke.obj" "/Fe$check/smoke.exe" /link "/LIBPATH:$sdk/lib" Cacao.lib
           if ($LASTEXITCODE -ne 0) { throw "Public SDK client failed to compile/link ($LASTEXITCODE)" }
+          & cl.exe /nologo /EHsc /std:c++20 /O2 /MD /DNOMINMAX /DWGPU_SHARED_LIBRARY "/I$sdk/include" "$sdk/examples/webgpu_queue_completion.cpp" "/Fo$check/queue.obj" "/Fe$check/queue.exe" /link "/LIBPATH:$sdk/lib" Cacao.lib dawn.lib user32.lib
+          if ($LASTEXITCODE -ne 0) { throw "Unpacked SDK WebGPU developer example failed to compile/link ($LASTEXITCODE)" }
           $oldPath = $env:PATH
           try {
             $env:PATH = "$sdk/bin;$env:SystemRoot/System32;$env:SystemRoot"

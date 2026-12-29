@@ -309,6 +309,19 @@ if(WIN32)
     endforeach()
 endif()
 
+# Opt-in long queue/raster timing probe; CTest runs only the correctness cases.
+if(CACAO_BACKEND_WEBGPU)
+    add_executable(WebGPUQueueCompletionTest tests/webgpu_queue_completion.cpp)
+    target_link_libraries(WebGPUQueueCompletionTest PRIVATE Cacao)
+    if(WIN32)
+        target_link_libraries(WebGPUQueueCompletionTest PRIVATE user32)
+    endif()
+    add_test(NAME Backend.WebGPU.QueueCompletion COMMAND WebGPUQueueCompletionTest --correctness)
+    add_test(NAME Backend.WebGPU.DeviceLost COMMAND WebGPUQueueCompletionTest --lost)
+    set_tests_properties(Backend.WebGPU.QueueCompletion Backend.WebGPU.DeviceLost
+        PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
+endif()
+
 add_executable(ResourceRegressionTest tests/resource_regressions.cpp)
 target_link_libraries(ResourceRegressionTest PRIVATE Cacao)
 add_test(NAME Resources.Reflection COMMAND ResourceRegressionTest)

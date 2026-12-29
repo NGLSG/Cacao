@@ -4,9 +4,11 @@
 #include "Impls/WebGPU/WGPUAdapter.h"
 #include "Impls/WebGPU/WGPUSwapchain.h"
 #include <chrono>
+#include <atomic>
 #include <condition_variable>
 #include <stdexcept>
 #include <iostream>
+#include <limits>
 #include "Swapchain.h"
 #include <vector>
 #include <algorithm>
@@ -23,8 +25,13 @@ namespace Cacao
         ::WGPUFuture future{};
         std::mutex mutex;
         std::condition_variable ready;
-        WGPUQueueWorkDoneStatus status = WGPUQueueWorkDoneStatus_Error;
-        bool done = false;
+        // Zero is not a WGPUQueueWorkDoneStatus. Publishing the real callback
+        // status in one atomic operation lets the common completed path avoid
+        // taking a second host mutex. The mutex still protects the slow CV wait.
+        std::atomic<uint32_t> result{0};
+        // Assigned under the frame-table lock, never inferred from opaque Dawn
+        // Future IDs. All registered frame completions cover one native queue.
+        uint64_t frameOrder = 0;
     };
 
     namespace
@@ -45,8 +52,7 @@ namespace Cacao
                 const auto& state = *keep;
                 {
                     std::lock_guard lock(state->mutex);
-                    state->status = status;
-                    state->done = true;
+                    state->result.store(static_cast<uint32_t>(status), std::memory_order_release);
                 }
                 state->ready.notify_all();
             };
@@ -54,37 +60,81 @@ namespace Cacao
             return state;
         }
 
-        void WaitCompletion(::WGPUInstance instance, const Ref<WGPUQueueCompletion>& state)
+        void CheckDeviceAlive(::WGPUInstance instance, ::WGPUDevice device)
+        {
+            // Dawn can report successful OnSubmittedWorkDone even for a lost
+            // device. Observe the independent loss future without blocking.
+            WGPUFutureWaitInfo info = WGPU_FUTURE_WAIT_INFO_INIT;
+            info.future = wgpuDeviceGetLostFuture(device);
+            if (info.future.id == 0)
+                throw std::runtime_error("WebGPU device-loss future unavailable");
+            const auto status = wgpuInstanceWaitAny(instance, 1, &info, 0);
+            if (status == WGPUWaitStatus_Success && info.completed)
+                throw std::runtime_error("WebGPU device lost while completing queue work");
+            if (status != WGPUWaitStatus_TimedOut)
+                throw std::runtime_error("WebGPU device-loss query failed (status " +
+                    std::to_string(static_cast<int>(status)) + ")");
+        }
+
+        void CheckCompletionResult(::WGPUInstance instance, ::WGPUDevice device, uint32_t result)
+        {
+            if (result != WGPUQueueWorkDoneStatus_Success)
+                throw std::runtime_error("WebGPU queue work failed (status " +
+                    std::to_string(result) + ")");
+            CheckDeviceAlive(instance, device);
+        }
+
+        void WaitCompletion(::WGPUInstance instance, ::WGPUDevice device,
+                            const Ref<WGPUQueueCompletion>& state)
         {
             if (!state) return;
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+            using Clock = std::chrono::steady_clock;
+            using namespace std::chrono_literals;
+            const auto deadline = Clock::now() + 30s;
+            auto result = state->result.load(std::memory_order_acquire);
+            if (result != 0)
             {
-                std::lock_guard lock(state->mutex);
-                if (state->done)
-                {
-                    if (state->status == WGPUQueueWorkDoneStatus_Success) return;
-                    throw std::runtime_error("WebGPU queue work failed (status " +
-                        std::to_string(static_cast<int>(state->status)) + ")");
-                }
+                CheckCompletionResult(instance, device, result);
+                return;
             }
+
             WGPUFutureWaitInfo info = WGPU_FUTURE_WAIT_INFO_INIT;
             info.future = state->future;
-            constexpr uint64_t timeoutNs = 30ull * 1000ull * 1000ull * 1000ull;
-            const auto status = wgpuInstanceWaitAny(instance, 1, &info, timeoutNs);
-            // A spontaneous callback may be executing concurrently with WaitAny.
-            // Observe its actual status, not just the future's wait status.
-            std::unique_lock lock(state->mutex);
-            if (!state->done &&
-                (status != WGPUWaitStatus_Success || !info.completed))
+            if (info.future.id == 0)
+                throw std::runtime_error("WebGPU queue completion future unavailable");
+            // A callback that has not been delivered yet need not mean the GPU
+            // is still running. Probe its actual queue serial without creating
+            // or entering a platform blocking wait; fall back on the exact
+            // same native future if it is not yet complete.
+            auto status = wgpuInstanceWaitAny(instance, 1, &info, 0);
+            result = state->result.load(std::memory_order_acquire);
+            if (result == 0 && status == WGPUWaitStatus_TimedOut)
+            {
+                const auto remaining = std::chrono::duration_cast<std::chrono::nanoseconds>(deadline - Clock::now());
+                if (remaining <= std::chrono::nanoseconds::zero())
+                    throw std::runtime_error("WebGPU queue work wait timed out");
+                info.completed = false;
+                status = wgpuInstanceWaitAny(instance, 1, &info, static_cast<uint64_t>(remaining.count()));
+                result = state->result.load(std::memory_order_acquire);
+            }
+            // A spontaneous callback may finish on a different thread after
+            // WaitAny observed the future. Success of the actual callback (not
+            // just the wait status) is mandatory for returning to the caller.
+            if (result == 0 && (status != WGPUWaitStatus_Success || !info.completed))
                 throw std::runtime_error(status == WGPUWaitStatus_TimedOut
                     ? "WebGPU queue work wait timed out"
                     : "WebGPU queue work wait failed (status " +
                         std::to_string(static_cast<int>(status)) + ")");
-            if (!state->ready.wait_until(lock, deadline, [&] { return state->done; }))
-                throw std::runtime_error("WebGPU queue completion callback timed out");
-            if (state->status != WGPUQueueWorkDoneStatus_Success)
-                throw std::runtime_error("WebGPU queue work failed (status " +
-                    std::to_string(static_cast<int>(state->status)) + ")");
+            if (result == 0)
+            {
+                std::unique_lock lock(state->mutex);
+                if (!state->ready.wait_until(lock, deadline, [&] {
+                        return state->result.load(std::memory_order_acquire) != 0;
+                    }))
+                    throw std::runtime_error("WebGPU queue completion callback timed out");
+                result = state->result.load(std::memory_order_acquire);
+            }
+            CheckCompletionResult(instance, device, result);
         }
     }
 
@@ -144,7 +194,7 @@ namespace Cacao
 
     void WGPUQueueImpl::WaitIdle()
     {
-        WaitCompletion(m_instance, CreateCompletion(m_queue));
+        WaitCompletion(m_instance, m_device, CreateCompletion(m_queue));
     }
 
     WGPUSynchronization::WGPUSynchronization(::WGPUInstance instance, ::WGPUQueue queue,
@@ -180,7 +230,16 @@ namespace Cacao
         std::lock_guard lock(m_mutex);
         // The new completion is queued after all earlier submissions on this
         // same native queue, so it safely supersedes an older frame completion.
-        m_frames[frameIndex] = CreateCompletion(queue);
+        // Track the order explicitly for an efficient all-frame drain. At the
+        // practically unreachable counter saturation, tied states are still
+        // individually checked so this remains correct without wraparound.
+        uint64_t newestOrder = 0;
+        for (const auto& pending : m_frames)
+            if (pending) newestOrder = (std::max)(newestOrder, pending->frameOrder);
+        auto completion = CreateCompletion(queue);
+        completion->frameOrder = newestOrder == (std::numeric_limits<uint64_t>::max)()
+            ? newestOrder : newestOrder + 1;
+        m_frames[frameIndex] = std::move(completion);
     }
 
     void WGPUSynchronization::WaitForFrame(uint32_t frameIndex) const
@@ -188,7 +247,7 @@ namespace Cacao
         ValidateSubmission(m_queue, frameIndex);
         std::lock_guard lock(m_mutex);
         auto& state = m_frames[frameIndex];
-        WaitCompletion(m_instance, state);
+        WaitCompletion(m_instance, m_device, state);
         state.reset();
     }
 
@@ -215,8 +274,25 @@ namespace Cacao
 
     void WGPUSynchronization::WaitIdle() const
     {
-        for (uint32_t i = 0; i < m_maxFramesInFlight; ++i)
-            WaitForFrame(i);
+        std::lock_guard lock(m_mutex);
+        // Native queue completion is ordered: the newest recorded future
+        // covers every earlier recorded submission, independent of slot index.
+        // Wait on it first, so a multi-frame drain requires at most one real
+        // GPU blocking wait. Still observe each older callback and its status;
+        // do not discard errors or use the ordering to claim fake completion.
+        auto newest = m_frames.end();
+        for (auto it = m_frames.begin(); it != m_frames.end(); ++it)
+            if (*it && (newest == m_frames.end() || (*it)->frameOrder >= (*newest)->frameOrder))
+                newest = it;
+        if (newest == m_frames.end()) return;
+        WaitCompletion(m_instance, m_device, *newest);
+        newest->reset();
+        for (auto& state : m_frames)
+        {
+            if (!state) continue;
+            WaitCompletion(m_instance, m_device, state);
+            state.reset();
+        }
     }
 
     WGPUSurfaceImpl::WGPUSurfaceImpl(Ref<WGPUInstance> instance, const NativeWindowHandle& handle)
