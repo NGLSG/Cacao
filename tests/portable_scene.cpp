@@ -1,6 +1,5 @@
 #include "Cacao.hpp"
 #include "CacaoEasy.h"
-#include "CacaoC.h"
 #include <algorithm>
 #include <atomic>
 #include <array>
@@ -38,9 +37,6 @@
 #endif
 #if CACAO_GL
 #include "Impls/OpenGL/GLCommon.h"
-#endif
-#if defined(_WIN32) && (CACAO_BACKEND_D3D11 || CACAO_BACKEND_D3D12)
-#include "../src/Impls/DXGIPresentation.h"
 #endif
 
 using namespace Cacao;

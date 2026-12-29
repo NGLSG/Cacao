@@ -242,34 +242,89 @@ jobs:
           -DCACAO_BACKEND_VULKAN=ON
           -DCACAO_BACKEND_D3D12=ON
           -DCACAO_BACKEND_D3D11=ON
-          -DCACAO_BACKEND_OPENGL=OFF
+          -DCACAO_BACKEND_OPENGL=ON
           -DCACAO_BACKEND_WEBGPU=ON
 
       - name: Build
-        run: cmake --build build --target Cacao slang-glslang
+        run: cmake --build build --target Cacao slang-glslang PortableSceneTest BackendPresentationVertexTest
 
       - name: Package Windows x64
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $stage = 'dist/Cacao-windows-x64'
-          Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
-          New-Item -ItemType Directory -Force -Path "$stage/include", "$stage/lib", "$stage/bin" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$stage/include", "$stage/lib", "$stage/bin", "$stage/examples", "$stage/docs/zh" | Out-Null
           Copy-Item -Recurse -Force 'include/*' "$stage/include/"
+          Copy-Item -Recurse -Force 'third_party/glad/include/*' "$stage/include/"
+          Copy-Item 'third_party/D3D12MA/D3D12MemAlloc.h' "$stage/include/"
           Copy-Item 'build/Release/include/slang*.h' "$stage/include/"
           Copy-Item 'LICENSE', 'README.md' $stage
-          Copy-Item 'build/Cacao.dll' "$stage/bin/"
-          $cacaoLib = Get-ChildItem 'build' -Recurse -Filter 'Cacao.lib' | Select-Object -First 1
-          $slangDll = Get-ChildItem 'build' -Recurse -Filter 'slang-compiler.dll' | Select-Object -First 1
-          $dawnDll = Get-ChildItem 'build' -Recurse -Filter 'dawn.dll' | Select-Object -First 1
-          if (-not $cacaoLib -or -not $slangDll -or -not $dawnDll) {
-            throw 'Missing build outputs (Cacao.lib, slang-compiler.dll or dawn.dll)'
+          Copy-Item 'docs/backend-notes.md' "$stage/docs/"
+          Copy-Item 'docs/zh/backend-notes.md' "$stage/docs/zh/"
+          Copy-Item 'tests/portable_scene.cpp', 'tests/portable_scene.slang', 'tests/portable_scene_compare.py' "$stage/examples/"
+          Copy-Item 'tests/portable_scene.slang', 'tests/backend_presentation_vertex.slang' "$stage/bin/"
+          Copy-Item 'build/Cacao.dll', 'build/PortableSceneTest.exe', 'build/BackendPresentationVertexTest.exe' "$stage/bin/"
+          $cacaoLib = Get-ChildItem 'build' -Recurse -Filter 'Cacao.lib' -File | Select-Object -First 1
+          $slangDll = Get-ChildItem 'build' -Recurse -Filter 'slang-compiler.dll' -File | Select-Object -First 1
+          $slangLib = Get-ChildItem 'build' -Recurse -Filter 'slang-compiler.lib' -File | Select-Object -First 1
+          $gladLib = Get-ChildItem 'build' -Recurse -Filter 'glad.lib' -File | Select-Object -First 1
+          $dawnDll = Get-ChildItem 'build' -Recurse -Filter 'dawn.dll' -File | Select-Object -First 1
+          $dawnLine = Get-Content 'build/CMakeCache.txt' | Where-Object { $_ -match '^CPM_PACKAGE_dawn_SOURCE_DIR:INTERNAL=' } | Select-Object -First 1
+          if (-not $dawnLine) { throw 'Could not identify the configured Dawn dependency' }
+          $dawnRoot = ($dawnLine -split '=', 2)[1]
+          $dawnLib = Get-ChildItem (Join-Path $dawnRoot 'lib') -Recurse -Filter 'dawn.lib' -File | Select-Object -First 1
+          if (-not $cacaoLib -or -not $slangDll -or -not $slangLib -or -not $gladLib -or -not $dawnDll -or -not $dawnLib) {
+            throw 'Missing matching Windows Cacao, Slang, GLAD or Dawn build outputs'
           }
-          Copy-Item $cacaoLib.FullName "$stage/lib/"
-          Copy-Item $slangDll.FullName "$stage/bin/"
+          Copy-Item $cacaoLib.FullName, $slangLib.FullName, $gladLib.FullName, $dawnLib.FullName "$stage/lib/"
+          Copy-Item $slangDll.FullName, $dawnDll.FullName "$stage/bin/"
           Copy-Item 'build/Release/bin/slang-glslang.dll' "$stage/bin/"
-          Copy-Item $dawnDll.FullName "$stage/bin/"
+          Copy-Item -Recurse -Force (Join-Path $dawnRoot 'include/*') "$stage/include/"
+          Copy-Item -Recurse -Force 'build/wgpu-compat/*' "$stage/include/"
+
+          # The same x64 DXC pair used by the Slang build is loaded dynamically for DXIL.
+          # Do not silently ship a SDK that only compiles SPIR-V/WGSL on a fresh system.
+          $dxcDirs = @($slangDll.DirectoryName, (Join-Path $PWD 'build/_deps/dxc-src/bin/x64'))
+          $dxcDir = $dxcDirs | Where-Object {
+            (Test-Path (Join-Path $_ 'dxcompiler.dll')) -and (Test-Path (Join-Path $_ 'dxil.dll'))
+          } | Select-Object -First 1
+          if (-not $dxcDir) {
+            $dxc = Get-ChildItem '.cpm-cache', 'build' -Recurse -Filter 'dxcompiler.dll' -File -ErrorAction SilentlyContinue |
+              Where-Object { $_.DirectoryName -match '[\\/]bin[\\/]x64$' -and (Test-Path (Join-Path $_.DirectoryName 'dxil.dll')) } |
+              Select-Object -First 1
+            if ($dxc) { $dxcDir = $dxc.DirectoryName }
+          }
+          if (-not $dxcDir) { throw 'Missing the x64 DXC runtime pair (dxcompiler.dll, dxil.dll)' }
+          Copy-Item (Join-Path $dxcDir 'dxcompiler.dll'), (Join-Path $dxcDir 'dxil.dll') "$stage/bin/"
+
+          @'
+          Cacao Windows x64: DirectX11, DirectX12, Vulkan, WebGPU and desktop OpenGL.
+          Public Cacao.hpp/CacaoEasy.h and Cacao.lib allow writing one portable raster application.
+          Colocate bin runtime DLLs; a Windows MSVC runtime and appropriate GPU driver/loader are required.
+          Native Vulkan example interop additionally needs Vulkan SDK headers/import library.
+          The portable scene executable and shader are included for real GPU verification on the target machine.
+          Hosted CI checks the packaged public SDK without assuming any GPU is available.
+          '@ | Set-Content "$stage/PREBUILT.txt" -Encoding utf8
           Compress-Archive -Path $stage -DestinationPath 'dist/Cacao-windows-x64.zip' -Force
+
+      - name: Test unpacked Windows SDK without GPU
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $check = Join-Path $env:RUNNER_TEMP 'cacao-windows-sdk-check'
+          New-Item -ItemType Directory -Force -Path $check | Out-Null
+          Expand-Archive -Path 'dist/Cacao-windows-x64.zip' -DestinationPath $check -Force
+          $sdk = Join-Path $check 'Cacao-windows-x64'
+          & cl.exe /nologo /EHsc /std:c++20 "/I$sdk/include" 'tests/windows_sdk_smoke.cpp' "/Fo$check/smoke.obj" "/Fe$check/smoke.exe" /link "/LIBPATH:$sdk/lib" Cacao.lib
+          if ($LASTEXITCODE -ne 0) { throw "Public SDK client failed to compile/link ($LASTEXITCODE)" }
+          $oldPath = $env:PATH
+          try {
+            $env:PATH = "$sdk/bin;$env:SystemRoot/System32;$env:SystemRoot"
+            & "$check/smoke.exe" (Join-Path $sdk 'bin/Cacao.dll')
+            if ($LASTEXITCODE -ne 0) { throw "Unpacked SDK client failed ($LASTEXITCODE)" }
+          } finally {
+            $env:PATH = $oldPath
+          }
 
       - uses: actions/upload-artifact@v4
         with:
