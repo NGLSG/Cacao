@@ -95,6 +95,9 @@ jobs:
           cp -a include/. "$STAGE/include/"
           cp build-android/Release/include/slang*.h "$STAGE/include/"
           cp LICENSE README.md "$STAGE/"
+          mkdir -p "$STAGE/web" "$STAGE/docs"
+          cp web/cacao-webgpu.mjs "$STAGE/web/"
+          cp docs/browser-webgpu-provider.md "$STAGE/docs/"
           cp build-android/libCacao.so build-android/Release/lib/libslang-compiler.so "$STAGE/lib/arm64-v8a/"
           cp build-android/Release/lib/libslang-glslang-*.so "$STAGE/lib/arm64-v8a/"
           CXX="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++"
@@ -155,6 +158,9 @@ jobs:
           cp -a include/. "$STAGE/include/"
           cp build/Release/include/slang*.h "$STAGE/include/"
           cp LICENSE README.md "$STAGE/"
+          mkdir -p "$STAGE/web" "$STAGE/docs"
+          cp web/cacao-webgpu.mjs "$STAGE/web/"
+          cp docs/browser-webgpu-provider.md "$STAGE/docs/"
           cp build/libCacao.so "$STAGE/lib/"
           # Slang loads its versioned SPIR-V optimizer plugin at runtime.
           cp build/Release/lib/libslang-glslang-*.so "$STAGE/lib/"
@@ -259,6 +265,9 @@ jobs:
           Copy-Item 'third_party/D3D12MA/D3D12MemAlloc.h' "$stage/include/"
           Copy-Item 'build/Release/include/slang*.h' "$stage/include/"
           Copy-Item 'LICENSE', 'README.md' $stage
+          New-Item -ItemType Directory -Force -Path "$stage/web" | Out-Null
+          Copy-Item 'web/cacao-webgpu.mjs' "$stage/web/"
+          Copy-Item 'docs/browser-webgpu-provider.md' "$stage/docs/"
           Copy-Item 'docs/backend-notes.md' "$stage/docs/"
           Copy-Item 'docs/zh/backend-notes.md', 'docs/zh/webgpu-queue.md' "$stage/docs/zh/"
           Copy-Item 'tests/portable_scene.cpp', 'tests/portable_scene.slang', 'tests/portable_scene_compare.py', 'tests/webgpu_queue_completion.cpp', 'tests/webgpu_queue_report.py' "$stage/examples/"
