@@ -22,6 +22,8 @@ Cacao 是一个 C++20 图形 RHI。应用代码使用同一套设备、资源、
 
 H5/Skia Graphite WebAssembly 可以使用原生浏览器 GPUDevice、GPUQueue 与同一 GPUTexture。公开 ES module 位于 [web/cacao-webgpu.mjs](web/cacao-webgpu.mjs)，实际 GPU 纹理合成、呈现及资源生命周期见 [browser WebGPU provider](docs/browser-webgpu-provider.md)。它不引入第二套 native Dawn，也不代表完整 C++ RHI 已移植到浏览器。
 
+WebGPU 不可用时，H5 可使用 [web/cacao-webgl.mjs](web/cacao-webgl.mjs) 提供的真实 WebGL2 context、RGBA8/深度模板 FBO 与 GPU 合成。同一套 retained-target 语义，见 [browser WebGL2 provider](docs/browser-webgl-provider.md)；不会自动以 CPU 整帧绘制替代。
+
 ## 依赖
 
 - C++20 编译器和 CMake 4.0 以上。顶层工程使用 `cmake_minimum_required(VERSION 4.0)`。
