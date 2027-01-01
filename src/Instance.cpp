@@ -47,6 +47,8 @@ namespace Cacao
         return BackendType::Vulkan;
     #elif defined(CACAO_BACKEND_OPENGLES)
         return BackendType::OpenGLES;
+    #elif defined(CACAO_BACKEND_WEBGPU)
+        return BackendType::WebGPU;
     #endif
 #elif defined(__linux__)
     #ifdef CACAO_BACKEND_VULKAN

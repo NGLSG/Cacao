@@ -11,6 +11,9 @@ namespace Cacao
     private:
         InstanceCreateInfo m_createInfo;
         ::WGPUInstance m_instance = nullptr;
+#if defined(CACAO_DAWN_PROVIDER_SKIA)
+        std::weak_ptr<Surface> m_surfaceForSelection;
+#endif
 
         friend class WGPUAdapter;
         friend class WGPUSurface;

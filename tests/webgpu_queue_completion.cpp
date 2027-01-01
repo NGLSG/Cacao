@@ -2,6 +2,7 @@
 // Full runs are opt-in; CTest uses small correctness-only workloads.
 #include "Cacao.hpp"
 #include "Impls/WebGPU/WGPUQueue.h"
+#include "Impls/WebGPU/WGPUInstance.h"
 #include "Impls/WebGPU/WGPUCommandBufferEncoder.h"
 #include <atomic>
 #include <algorithm>
@@ -73,9 +74,16 @@ struct Setup {
     Owned<WGPUQueue,wgpuQueueRelease> queue;
     bool timestamps=false;
     explicit Setup(bool installLostCallback=true) {
+#if defined(CACAO_DAWN_PROVIDER_SKIA)
+        Cacao::InstanceCreateInfo create{};create.type=Cacao::BackendType::WebGPU;
+        auto owner=std::dynamic_pointer_cast<Cacao::WGPUInstance>(Cacao::Instance::Create(create));
+        Check(bool(owner),"create Cacao shared provider instance");
+        instance.value=owner->GetNativeInstance();wgpuInstanceAddRef(instance.value);
+#else
         WGPUInstanceDescriptor id=WGPU_INSTANCE_DESCRIPTOR_INIT;
         id.capabilities.timedWaitAnyEnable=true; id.capabilities.timedWaitAnyMaxCount=8;
         instance.value=wgpuCreateInstance(&id);
+#endif
         Check(instance.value,"create instance");
         auto ar=std::make_shared<AdapterResult>();
         WGPURequestAdapterOptions options=WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
@@ -105,7 +113,11 @@ struct Setup {
             desc.deviceLostCallbackInfo.mode=WGPUCallbackMode_AllowSpontaneous;
             desc.deviceLostCallbackInfo.userdata1=&health;
             desc.deviceLostCallbackInfo.callback=[](WGPUDevice const*,WGPUDeviceLostReason reason,WGPUStringView msg,void* p,void*){
+#if defined(CACAO_DAWN_PROVIDER_SKIA)
+                if(reason!=WGPUDeviceLostReason_Destroyed && reason!=WGPUDeviceLostReason_CallbackCancelled) {
+#else
                 if(reason!=WGPUDeviceLostReason_Destroyed && reason!=WGPUDeviceLostReason_InstanceDropped) {
+#endif
                     static_cast<Health*>(p)->errors.fetch_add(1);
                     std::cerr<<"device lost: "<<S(msg)<<'\n';
                 }
@@ -139,7 +151,11 @@ struct WorkDone {
 WGPUFuture WorkFuture(WGPUQueue queue,const CallbackState<WorkDone>& state,WGPUCallbackMode mode) {
     WGPUQueueWorkDoneCallbackInfo ci=WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
     ci.mode=mode; ci.userdata1=Hold(state);
+#if defined(CACAO_DAWN_PROVIDER_SKIA)
+    ci.callback=[](WGPUQueueWorkDoneStatus status,WGPUStringView,void* p,void*){
+#else
     ci.callback=[](WGPUQueueWorkDoneStatus status,void* p,void*){
+#endif
         auto state=Take<WorkDone>(p);
         (*state)->status.store(static_cast<unsigned>(status),std::memory_order_release);
     };
@@ -483,7 +499,11 @@ int PresentProbe(Setup& s,Raster& raster,const Cacao::Ref<Cacao::Queue>& queue) 
                 VerifyPresentSlot(s,slot,format,count); // outside measured waits, no stale previous frame
                 auto aa=Clock::now();WGPUSurfaceTexture current=WGPU_SURFACE_TEXTURE_INIT;
                 wgpuSurfaceGetCurrentTexture(surface,&current);auto ab=Clock::now();
+#if defined(CACAO_DAWN_PROVIDER_SKIA)
+                Check((current.status==WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal||current.status==WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal)&&current.texture,"present surface acquire failed");
+#else
                 Check(current.status==WGPUSurfaceGetCurrentTextureStatus_Success&&current.texture,"present surface acquire failed");
+#endif
                 Owned<WGPUTexture,wgpuTextureRelease> image(current.texture);
                 Owned<WGPUTextureView,wgpuTextureViewRelease> view(wgpuTextureCreateView(image,nullptr));
                 auto cmd=std::make_shared<Cacao::WGPUCommandBufferEncoder>(s.device,Cacao::CommandBufferType::Primary);cmd->Begin({});

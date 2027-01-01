@@ -9,6 +9,9 @@
 #include <stdexcept>
 #include <iostream>
 #include <limits>
+#if defined(__ANDROID__) && defined(CACAO_DAWN_PROVIDER_SKIA)
+#include <android/native_window.h>
+#endif
 #include "Swapchain.h"
 #include <vector>
 #include <algorithm>
@@ -45,7 +48,11 @@ namespace Cacao
             WGPUQueueWorkDoneCallbackInfo callback = WGPU_QUEUE_WORK_DONE_CALLBACK_INFO_INIT;
             callback.mode = WGPUCallbackMode_AllowSpontaneous;
             callback.userdata1 = holder.release();
+#if defined(CACAO_DAWN_PROVIDER_SKIA)
+            callback.callback = [](WGPUQueueWorkDoneStatus status, WGPUStringView, void* userdata1, void*)
+#else
             callback.callback = [](WGPUQueueWorkDoneStatus status, void* userdata1, void*)
+#endif
             {
                 std::unique_ptr<Ref<WGPUQueueCompletion>> keep(
                     static_cast<Ref<WGPUQueueCompletion>*>(userdata1));
@@ -310,9 +317,17 @@ namespace Cacao
         m_surface = wgpuInstanceCreateSurface(m_instance->GetNativeInstance(), &surfDesc);
         if (!m_surface)
             std::cerr << "Failed to create WebGPU surface from HWND" << std::endl;
+#elif defined(__ANDROID__) && defined(CACAO_DAWN_PROVIDER_SKIA)
+        WGPUSurfaceSourceAndroidNativeWindow native = WGPU_SURFACE_SOURCE_ANDROID_NATIVE_WINDOW_INIT;
+        native.window = handle.aNativeWindow;
+        WGPUSurfaceDescriptor surfDesc = WGPU_SURFACE_DESCRIPTOR_INIT;
+        surfDesc.nextInChain = &native.chain;
+        m_surface = wgpuInstanceCreateSurface(m_instance->GetNativeInstance(), &surfDesc);
+        if (!m_surface)
+            throw std::runtime_error("Failed to create WebGPU surface from Android NativeWindow");
 #else
         (void)handle;
-        throw std::runtime_error("WebGPU surface is only implemented for Win32");
+        throw std::runtime_error("WebGPU surface has no implementation for this platform/provider");
 #endif
     }
 
@@ -342,6 +357,12 @@ namespace Cacao
                 caps.currentExtent.width = static_cast<uint32_t>(width > 1 ? width : 1);
                 caps.currentExtent.height = static_cast<uint32_t>(height > 1 ? height : 1);
             }
+        }
+#elif defined(__ANDROID__) && defined(CACAO_DAWN_PROVIDER_SKIA)
+        if (m_window.aNativeWindow) {
+            auto* window = static_cast<ANativeWindow*>(m_window.aNativeWindow);
+            caps.currentExtent.width = static_cast<uint32_t>(std::max(1, ANativeWindow_getWidth(window)));
+            caps.currentExtent.height = static_cast<uint32_t>(std::max(1, ANativeWindow_getHeight(window)));
         }
 #endif
         caps.minImageExtent = {1, 1};

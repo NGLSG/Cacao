@@ -22,6 +22,8 @@ namespace Cacao
         ::WGPUDevice GetHandle() const { return m_device; }
         ::WGPUInstance GetNativeInstance() const;
         ::WGPUQueue GetNativeQueue() const { return m_queue; }
+        const void* GetNativeProcIdentity() const noexcept;
+        const char* GetNativeProviderName() const noexcept;
 
         Ref<Queue> GetQueue(QueueType type, uint32_t index) override;
         Ref<Swapchain> CreateSwapchain(const SwapchainCreateInfo& createInfo) override;

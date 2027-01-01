@@ -1,4 +1,4 @@
-﻿#include "Impls/WebGPU/WGPUDevice.h"
+#include "Impls/WebGPU/WGPUDevice.h"
 #include "Impls/WebGPU/WGPUAdapter.h"
 #include "Impls/WebGPU/WGPUInstance.h"
 #include "Impls/WebGPU/WGPUSwapchain.h"
@@ -112,6 +112,19 @@ namespace Cacao
     {
         if (m_queue) wgpuQueueRelease(m_queue);
         if (m_device) wgpuDeviceRelease(m_device);
+    }
+
+    const void* WGPUDevice::GetNativeProcIdentity() const noexcept
+    {
+        return reinterpret_cast<const void*>(&wgpuCreateInstance);
+    }
+    const char* WGPUDevice::GetNativeProviderName() const noexcept
+    {
+#if defined(CACAO_DAWN_PROVIDER_SKIA)
+        return "skia-dawn-shared";
+#else
+        return "standalone-dawn";
+#endif
     }
 
     ::WGPUInstance WGPUDevice::GetNativeInstance() const

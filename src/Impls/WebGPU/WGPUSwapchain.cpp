@@ -80,7 +80,12 @@ namespace Cacao
 
         switch (surfaceTexture.status)
         {
+#if defined(CACAO_DAWN_PROVIDER_SKIA)
+        case WGPUSurfaceGetCurrentTextureStatus_SuccessOptimal:
+        case WGPUSurfaceGetCurrentTextureStatus_SuccessSuboptimal:
+#else
         case WGPUSurfaceGetCurrentTextureStatus_Success:
+#endif
         {
             TextureCreateInfo texCI;
             texCI.Type = TextureType::Texture2D;
@@ -108,9 +113,15 @@ namespace Cacao
     Result WGPUSwapchain::Present(const Ref<Queue>& queue, const Ref<Synchronization>& sync, uint32_t frameIndex)
     {
         if(!m_surface||!m_currentBackBuffer)return Result::Error;
+#if defined(CACAO_DAWN_PROVIDER_SKIA)
+        const auto status = wgpuSurfacePresent(m_surface);
+        m_currentBackBuffer.reset();
+        return status == WGPUStatus_Success ? Result::Success : Result::Error;
+#else
         wgpuSurfacePresent(m_surface);
         m_currentBackBuffer.reset();
         return Result::Success;
+#endif
     }
 
     Ref<Texture> WGPUSwapchain::GetBackBuffer(uint32_t index) const
